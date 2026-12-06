@@ -41,7 +41,10 @@ public record Portal(
         boolean transferMinecarts,
         boolean transferXpOrbs,
         // #9 Portal Groups / Channels
-        String channel
+        String channel,
+        // Redstone Gate
+        String gateWorld,
+        BlockPos gatePos
 ) {
     public Portal {
         Objects.requireNonNull(name, "name must not be null");
@@ -68,8 +71,22 @@ public record Portal(
                 Set.of(), false, 1, 0,
                 List.of(), RoutingMode.SINGLE,
                 false, false,
-                null
+                null,
+                null, null
         );
+    }
+
+    public Portal(
+            String name, UUID owner, String world1, String world2, BlockPos pos1, BlockPos pos2,
+            boolean enabled, boolean bidirectional, boolean transferItems, boolean transferRedstone,
+            FilterMode filterMode, Set<Material> itemFilter, long transferredItems,
+            Set<String> tagFilters, boolean matchNbt, int minTransferAmount, int keepInSource,
+            List<PortalTarget> extraTargets, RoutingMode routingMode,
+            boolean transferMinecarts, boolean transferXpOrbs, String channel
+    ) {
+        this(name, owner, world1, world2, pos1, pos2, enabled, bidirectional, transferItems, transferRedstone,
+                filterMode, itemFilter, transferredItems, tagFilters, matchNbt, minTransferAmount, keepInSource,
+                extraTargets, routingMode, transferMinecarts, transferXpOrbs, channel, null, null);
     }
 
     public List<PortalTarget> allTargets() {
@@ -164,82 +181,86 @@ public record Portal(
     }
 
     public Portal withName(String newName) {
-        return new Portal(newName, owner, world1, world2, pos1, pos2, enabled, bidirectional, transferItems, transferRedstone, filterMode, itemFilter, transferredItems, tagFilters, matchNbt, minTransferAmount, keepInSource, extraTargets, routingMode, transferMinecarts, transferXpOrbs, channel);
+        return new Portal(newName, owner, world1, world2, pos1, pos2, enabled, bidirectional, transferItems, transferRedstone, filterMode, itemFilter, transferredItems, tagFilters, matchNbt, minTransferAmount, keepInSource, extraTargets, routingMode, transferMinecarts, transferXpOrbs, channel, gateWorld, gatePos);
     }
 
     public Portal withPos1(String newWorld1, BlockPos newPos1) {
-        return new Portal(name, owner, newWorld1, world2, newPos1, pos2, enabled, bidirectional, transferItems, transferRedstone, filterMode, itemFilter, transferredItems, tagFilters, matchNbt, minTransferAmount, keepInSource, extraTargets, routingMode, transferMinecarts, transferXpOrbs, channel);
+        return new Portal(name, owner, newWorld1, world2, newPos1, pos2, enabled, bidirectional, transferItems, transferRedstone, filterMode, itemFilter, transferredItems, tagFilters, matchNbt, minTransferAmount, keepInSource, extraTargets, routingMode, transferMinecarts, transferXpOrbs, channel, gateWorld, gatePos);
     }
 
     public Portal withPos2(String newWorld2, BlockPos newPos2) {
-        return new Portal(name, owner, world1, newWorld2, pos1, newPos2, enabled, bidirectional, transferItems, transferRedstone, filterMode, itemFilter, transferredItems, tagFilters, matchNbt, minTransferAmount, keepInSource, extraTargets, routingMode, transferMinecarts, transferXpOrbs, channel);
+        return new Portal(name, owner, world1, newWorld2, pos1, newPos2, enabled, bidirectional, transferItems, transferRedstone, filterMode, itemFilter, transferredItems, tagFilters, matchNbt, minTransferAmount, keepInSource, extraTargets, routingMode, transferMinecarts, transferXpOrbs, channel, gateWorld, gatePos);
     }
 
     public Portal withBounds(String newWorld, BlockPos newPos1, BlockPos newPos2) {
-        return new Portal(name, owner, newWorld, newWorld, newPos1, newPos2, enabled, bidirectional, transferItems, transferRedstone, filterMode, itemFilter, transferredItems, tagFilters, matchNbt, minTransferAmount, keepInSource, extraTargets, routingMode, transferMinecarts, transferXpOrbs, channel);
+        return new Portal(name, owner, newWorld, newWorld, newPos1, newPos2, enabled, bidirectional, transferItems, transferRedstone, filterMode, itemFilter, transferredItems, tagFilters, matchNbt, minTransferAmount, keepInSource, extraTargets, routingMode, transferMinecarts, transferXpOrbs, channel, gateWorld, gatePos);
     }
 
     public Portal withEnabled(boolean value) {
-        return new Portal(name, owner, world1, world2, pos1, pos2, value, bidirectional, transferItems, transferRedstone, filterMode, itemFilter, transferredItems, tagFilters, matchNbt, minTransferAmount, keepInSource, extraTargets, routingMode, transferMinecarts, transferXpOrbs, channel);
+        return new Portal(name, owner, world1, world2, pos1, pos2, value, bidirectional, transferItems, transferRedstone, filterMode, itemFilter, transferredItems, tagFilters, matchNbt, minTransferAmount, keepInSource, extraTargets, routingMode, transferMinecarts, transferXpOrbs, channel, gateWorld, gatePos);
     }
 
     public Portal withBidirectional(boolean value) {
-        return new Portal(name, owner, world1, world2, pos1, pos2, enabled, value, transferItems, transferRedstone, filterMode, itemFilter, transferredItems, tagFilters, matchNbt, minTransferAmount, keepInSource, extraTargets, routingMode, transferMinecarts, transferXpOrbs, channel);
+        return new Portal(name, owner, world1, world2, pos1, pos2, enabled, value, transferItems, transferRedstone, filterMode, itemFilter, transferredItems, tagFilters, matchNbt, minTransferAmount, keepInSource, extraTargets, routingMode, transferMinecarts, transferXpOrbs, channel, gateWorld, gatePos);
     }
 
     public Portal withTransferItems(boolean value) {
-        return new Portal(name, owner, world1, world2, pos1, pos2, enabled, bidirectional, value, transferRedstone, filterMode, itemFilter, transferredItems, tagFilters, matchNbt, minTransferAmount, keepInSource, extraTargets, routingMode, transferMinecarts, transferXpOrbs, channel);
+        return new Portal(name, owner, world1, world2, pos1, pos2, enabled, bidirectional, value, transferRedstone, filterMode, itemFilter, transferredItems, tagFilters, matchNbt, minTransferAmount, keepInSource, extraTargets, routingMode, transferMinecarts, transferXpOrbs, channel, gateWorld, gatePos);
     }
 
     public Portal withTransferRedstone(boolean value) {
-        return new Portal(name, owner, world1, world2, pos1, pos2, enabled, bidirectional, transferItems, value, filterMode, itemFilter, transferredItems, tagFilters, matchNbt, minTransferAmount, keepInSource, extraTargets, routingMode, transferMinecarts, transferXpOrbs, channel);
+        return new Portal(name, owner, world1, world2, pos1, pos2, enabled, bidirectional, transferItems, value, filterMode, itemFilter, transferredItems, tagFilters, matchNbt, minTransferAmount, keepInSource, extraTargets, routingMode, transferMinecarts, transferXpOrbs, channel, gateWorld, gatePos);
     }
 
     public Portal withFilterMode(FilterMode mode) {
-        return new Portal(name, owner, world1, world2, pos1, pos2, enabled, bidirectional, transferItems, transferRedstone, mode, itemFilter, transferredItems, tagFilters, matchNbt, minTransferAmount, keepInSource, extraTargets, routingMode, transferMinecarts, transferXpOrbs, channel);
+        return new Portal(name, owner, world1, world2, pos1, pos2, enabled, bidirectional, transferItems, transferRedstone, mode, itemFilter, transferredItems, tagFilters, matchNbt, minTransferAmount, keepInSource, extraTargets, routingMode, transferMinecarts, transferXpOrbs, channel, gateWorld, gatePos);
     }
 
     public Portal withItemFilter(Set<Material> filter) {
-        return new Portal(name, owner, world1, world2, pos1, pos2, enabled, bidirectional, transferItems, transferRedstone, filterMode, filter, transferredItems, tagFilters, matchNbt, minTransferAmount, keepInSource, extraTargets, routingMode, transferMinecarts, transferXpOrbs, channel);
+        return new Portal(name, owner, world1, world2, pos1, pos2, enabled, bidirectional, transferItems, transferRedstone, filterMode, filter, transferredItems, tagFilters, matchNbt, minTransferAmount, keepInSource, extraTargets, routingMode, transferMinecarts, transferXpOrbs, channel, gateWorld, gatePos);
     }
 
     public Portal withTransferredItems(long count) {
-        return new Portal(name, owner, world1, world2, pos1, pos2, enabled, bidirectional, transferItems, transferRedstone, filterMode, itemFilter, count, tagFilters, matchNbt, minTransferAmount, keepInSource, extraTargets, routingMode, transferMinecarts, transferXpOrbs, channel);
+        return new Portal(name, owner, world1, world2, pos1, pos2, enabled, bidirectional, transferItems, transferRedstone, filterMode, itemFilter, count, tagFilters, matchNbt, minTransferAmount, keepInSource, extraTargets, routingMode, transferMinecarts, transferXpOrbs, channel, gateWorld, gatePos);
     }
 
     public Portal withTagFilters(Set<String> tags) {
-        return new Portal(name, owner, world1, world2, pos1, pos2, enabled, bidirectional, transferItems, transferRedstone, filterMode, itemFilter, transferredItems, tags, matchNbt, minTransferAmount, keepInSource, extraTargets, routingMode, transferMinecarts, transferXpOrbs, channel);
+        return new Portal(name, owner, world1, world2, pos1, pos2, enabled, bidirectional, transferItems, transferRedstone, filterMode, itemFilter, transferredItems, tags, matchNbt, minTransferAmount, keepInSource, extraTargets, routingMode, transferMinecarts, transferXpOrbs, channel, gateWorld, gatePos);
     }
 
     public Portal withMatchNbt(boolean value) {
-        return new Portal(name, owner, world1, world2, pos1, pos2, enabled, bidirectional, transferItems, transferRedstone, filterMode, itemFilter, transferredItems, tagFilters, value, minTransferAmount, keepInSource, extraTargets, routingMode, transferMinecarts, transferXpOrbs, channel);
+        return new Portal(name, owner, world1, world2, pos1, pos2, enabled, bidirectional, transferItems, transferRedstone, filterMode, itemFilter, transferredItems, tagFilters, value, minTransferAmount, keepInSource, extraTargets, routingMode, transferMinecarts, transferXpOrbs, channel, gateWorld, gatePos);
     }
 
     public Portal withMinTransferAmount(int value) {
-        return new Portal(name, owner, world1, world2, pos1, pos2, enabled, bidirectional, transferItems, transferRedstone, filterMode, itemFilter, transferredItems, tagFilters, matchNbt, value, keepInSource, extraTargets, routingMode, transferMinecarts, transferXpOrbs, channel);
+        return new Portal(name, owner, world1, world2, pos1, pos2, enabled, bidirectional, transferItems, transferRedstone, filterMode, itemFilter, transferredItems, tagFilters, matchNbt, value, keepInSource, extraTargets, routingMode, transferMinecarts, transferXpOrbs, channel, gateWorld, gatePos);
     }
 
     public Portal withKeepInSource(int value) {
-        return new Portal(name, owner, world1, world2, pos1, pos2, enabled, bidirectional, transferItems, transferRedstone, filterMode, itemFilter, transferredItems, tagFilters, matchNbt, minTransferAmount, value, extraTargets, routingMode, transferMinecarts, transferXpOrbs, channel);
+        return new Portal(name, owner, world1, world2, pos1, pos2, enabled, bidirectional, transferItems, transferRedstone, filterMode, itemFilter, transferredItems, tagFilters, matchNbt, minTransferAmount, value, extraTargets, routingMode, transferMinecarts, transferXpOrbs, channel, gateWorld, gatePos);
     }
 
     public Portal withExtraTargets(List<PortalTarget> targets) {
-        return new Portal(name, owner, world1, world2, pos1, pos2, enabled, bidirectional, transferItems, transferRedstone, filterMode, itemFilter, transferredItems, tagFilters, matchNbt, minTransferAmount, keepInSource, targets, routingMode, transferMinecarts, transferXpOrbs, channel);
+        return new Portal(name, owner, world1, world2, pos1, pos2, enabled, bidirectional, transferItems, transferRedstone, filterMode, itemFilter, transferredItems, tagFilters, matchNbt, minTransferAmount, keepInSource, targets, routingMode, transferMinecarts, transferXpOrbs, channel, gateWorld, gatePos);
     }
 
     public Portal withRoutingMode(RoutingMode mode) {
-        return new Portal(name, owner, world1, world2, pos1, pos2, enabled, bidirectional, transferItems, transferRedstone, filterMode, itemFilter, transferredItems, tagFilters, matchNbt, minTransferAmount, keepInSource, extraTargets, mode, transferMinecarts, transferXpOrbs, channel);
+        return new Portal(name, owner, world1, world2, pos1, pos2, enabled, bidirectional, transferItems, transferRedstone, filterMode, itemFilter, transferredItems, tagFilters, matchNbt, minTransferAmount, keepInSource, extraTargets, mode, transferMinecarts, transferXpOrbs, channel, gateWorld, gatePos);
     }
 
     public Portal withTransferMinecarts(boolean value) {
-        return new Portal(name, owner, world1, world2, pos1, pos2, enabled, bidirectional, transferItems, transferRedstone, filterMode, itemFilter, transferredItems, tagFilters, matchNbt, minTransferAmount, keepInSource, extraTargets, routingMode, value, transferXpOrbs, channel);
+        return new Portal(name, owner, world1, world2, pos1, pos2, enabled, bidirectional, transferItems, transferRedstone, filterMode, itemFilter, transferredItems, tagFilters, matchNbt, minTransferAmount, keepInSource, extraTargets, routingMode, value, transferXpOrbs, channel, gateWorld, gatePos);
     }
 
     public Portal withTransferXpOrbs(boolean value) {
-        return new Portal(name, owner, world1, world2, pos1, pos2, enabled, bidirectional, transferItems, transferRedstone, filterMode, itemFilter, transferredItems, tagFilters, matchNbt, minTransferAmount, keepInSource, extraTargets, routingMode, transferMinecarts, value, channel);
+        return new Portal(name, owner, world1, world2, pos1, pos2, enabled, bidirectional, transferItems, transferRedstone, filterMode, itemFilter, transferredItems, tagFilters, matchNbt, minTransferAmount, keepInSource, extraTargets, routingMode, transferMinecarts, value, channel, gateWorld, gatePos);
     }
 
     public Portal withChannel(String newChannel) {
-        return new Portal(name, owner, world1, world2, pos1, pos2, enabled, bidirectional, transferItems, transferRedstone, filterMode, itemFilter, transferredItems, tagFilters, matchNbt, minTransferAmount, keepInSource, extraTargets, routingMode, transferMinecarts, transferXpOrbs, newChannel);
+        return new Portal(name, owner, world1, world2, pos1, pos2, enabled, bidirectional, transferItems, transferRedstone, filterMode, itemFilter, transferredItems, tagFilters, matchNbt, minTransferAmount, keepInSource, extraTargets, routingMode, transferMinecarts, transferXpOrbs, newChannel, gateWorld, gatePos);
+    }
+
+    public Portal withGate(String newGateWorld, BlockPos newGatePos) {
+        return new Portal(name, owner, world1, world2, pos1, pos2, enabled, bidirectional, transferItems, transferRedstone, filterMode, itemFilter, transferredItems, tagFilters, matchNbt, minTransferAmount, keepInSource, extraTargets, routingMode, transferMinecarts, transferXpOrbs, channel, newGateWorld, newGatePos);
     }
 }

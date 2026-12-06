@@ -17,7 +17,8 @@ public class PortalMenuHolder implements InventoryHolder {
         LIST,
         DETAIL,
         EDIT,
-        FILTER
+        FILTER,
+        PRESETS
     }
 
     private final MenuType menuType;
@@ -44,6 +45,10 @@ public class PortalMenuHolder implements InventoryHolder {
 
     public static PortalMenuHolder filterMenu(String portalName) {
         return new PortalMenuHolder(MenuType.FILTER, portalName);
+    }
+
+    public static PortalMenuHolder presetsMenu(String portalName) {
+        return new PortalMenuHolder(MenuType.PRESETS, portalName);
     }
 
     public void setInventory(Inventory inventory) {

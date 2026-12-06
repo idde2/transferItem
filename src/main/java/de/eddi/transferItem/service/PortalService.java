@@ -77,7 +77,9 @@ public class PortalService {
                     raw.routingModeOrDefault(),
                     raw.isTransferMinecartsOrDefault(),
                     raw.isTransferXpOrbsOrDefault(),
-                    raw.channel()
+                    raw.channel(),
+                    raw.gateWorld(),
+                    raw.toGatePos()
             );
             portalsByName.put(name, portal);
         }
@@ -561,7 +563,133 @@ public class PortalService {
     }
 
     public java.util.Set<String> getFilterPresetNames() {
+        ensureDefaultPresets();
         return java.util.Set.copyOf(storage.getConfig().getFilterPresets().keySet());
+    }
+
+    private void ensureDefaultPresets() {
+        var presets = storage.getConfig().getFilterPresets();
+        int before = presets.size();
+        presets.putIfAbsent("erze", new PortalConfig.FilterPresetEntry(
+                FilterMode.WHITELIST.name(),
+                java.util.List.of("IRON_ORE", "DEEPSLATE_IRON_ORE", "GOLD_ORE", "DEEPSLATE_GOLD_ORE", "DIAMOND_ORE", "DEEPSLATE_DIAMOND_ORE", "COAL_ORE", "COPPER_ORE", "RAW_IRON", "RAW_GOLD", "RAW_COPPER", "DIAMOND"),
+                java.util.List.of(),
+                false
+        ));
+        presets.putIfAbsent("holz", new PortalConfig.FilterPresetEntry(
+                FilterMode.WHITELIST.name(),
+                java.util.List.of(),
+                java.util.List.of("minecraft:logs"),
+                false
+        ));
+        presets.putIfAbsent("nether_loot", new PortalConfig.FilterPresetEntry(
+                FilterMode.WHITELIST.name(),
+                java.util.List.of("NETHERRACK", "QUARTZ", "ANCIENT_DEBRIS", "BLAZE_ROD", "GOLD_NUGGET", "MAGMA_CREAM", "GHAST_TEAR"),
+                java.util.List.of(),
+                false
+        ));
+        presets.putIfAbsent("farm_food", new PortalConfig.FilterPresetEntry(
+                FilterMode.WHITELIST.name(),
+                java.util.List.of("WHEAT", "WHEAT_SEEDS", "CARROT", "POTATO", "BEETROOT", "SUGAR_CANE", "MELON_SLICE", "PUMPKIN", "BREAD", "COOKED_BEEF"),
+                java.util.List.of(),
+                false
+        ));
+        presets.putIfAbsent("redstone", new PortalConfig.FilterPresetEntry(
+                FilterMode.WHITELIST.name(),
+                java.util.List.of("REDSTONE", "REDSTONE_TORCH", "REPEATER", "COMPARATOR", "PISTON", "STICKY_PISTON", "HOPPER", "OBSERVER", "DISPENSER", "DROPPER"),
+                java.util.List.of(),
+                false
+        ));
+        presets.putIfAbsent("mob_loot", new PortalConfig.FilterPresetEntry(
+                FilterMode.WHITELIST.name(),
+                java.util.List.of("ROTTEN_FLESH", "BONE", "ARROW", "STRING", "SPIDER_EYE", "GUNPOWDER", "ENDER_PEARL", "SLIME_BALL"),
+                java.util.List.of(),
+                false
+        ));
+        presets.putIfAbsent("stein_bau", new PortalConfig.FilterPresetEntry(
+                FilterMode.WHITELIST.name(),
+                java.util.List.of("COBBLESTONE", "STONE", "DEEPSLATE", "COBBLED_DEEPSLATE", "ANDESITE", "DIORITE", "GRANITE", "TUFF", "SANDSTONE"),
+                java.util.List.of(),
+                false
+        ));
+        presets.putIfAbsent("end_loot", new PortalConfig.FilterPresetEntry(
+                FilterMode.WHITELIST.name(),
+                java.util.List.of("ENDER_PEARL", "CHORUS_FRUIT", "SHULKER_SHELL", "END_STONE", "ELYTRA"),
+                java.util.List.of(),
+                false
+        ));
+        if (presets.size() != before) {
+            storage.save();
+        }
+    }
+
+    public PortalActionResult addExtraTarget(UUID actor, String name, String world, de.eddi.transferItem.model.BlockPos pos, int weight) {
+        Portal portal = portalsByName.get(name);
+        if (portal == null) return PortalActionResult.error("Portal '" + name + "' wurde nicht gefunden.");
+        if (!portal.isOwnedBy(actor)) return PortalActionResult.error("Du darfst dieses Portal nicht bearbeiten.");
+        java.util.List<de.eddi.transferItem.model.PortalTarget> targets = new java.util.ArrayList<>(portal.extraTargets());
+        de.eddi.transferItem.model.PortalTarget newTarget = new de.eddi.transferItem.model.PortalTarget(world, pos, weight);
+        targets.add(newTarget);
+        Portal updated = portal.withExtraTargets(targets);
+        if (updated.routingMode() == de.eddi.transferItem.model.RoutingMode.SINGLE) {
+            updated = updated.withRoutingMode(weight > 1 ? de.eddi.transferItem.model.RoutingMode.WEIGHTED_ROUND_ROBIN : de.eddi.transferItem.model.RoutingMode.ROUND_ROBIN);
+        }
+        saveUpdatedPortal(updated);
+        return PortalActionResult.ok("Zusätzliches Ziel hinzugefügt (Gewicht: " + newTarget.weight() + ", Gesamt: " + targets.size() + ").");
+    }
+
+    public PortalActionResult removeExtraTarget(UUID actor, String name, int index) {
+        Portal portal = portalsByName.get(name);
+        if (portal == null) return PortalActionResult.error("Portal '" + name + "' wurde nicht gefunden.");
+        if (!portal.isOwnedBy(actor)) return PortalActionResult.error("Du darfst dieses Portal nicht bearbeiten.");
+        java.util.List<de.eddi.transferItem.model.PortalTarget> targets = new java.util.ArrayList<>(portal.extraTargets());
+        if (index < 0 || index >= targets.size()) {
+            return PortalActionResult.error("Ungültiger Ziel-Index (0.." + Math.max(0, targets.size() - 1) + ").");
+        }
+        targets.remove(index);
+        Portal updated = portal.withExtraTargets(targets);
+        saveUpdatedPortal(updated);
+        return PortalActionResult.ok("Extra-Ziel #" + index + " entfernt.");
+    }
+
+    public PortalActionResult setGate(UUID actor, String name, String world, de.eddi.transferItem.model.BlockPos pos) {
+        Portal portal = portalsByName.get(name);
+        if (portal == null) return PortalActionResult.error("Portal '" + name + "' wurde nicht gefunden.");
+        if (!portal.isOwnedBy(actor)) return PortalActionResult.error("Du darfst dieses Portal nicht bearbeiten.");
+        Portal updated = portal.withGate(world, pos);
+        saveUpdatedPortal(updated);
+        return PortalActionResult.ok("Redstone-Gate auf " + pos + " (" + world + ") gesetzt.");
+    }
+
+    public PortalActionResult clearGate(UUID actor, String name) {
+        Portal portal = portalsByName.get(name);
+        if (portal == null) return PortalActionResult.error("Portal '" + name + "' wurde nicht gefunden.");
+        if (!portal.isOwnedBy(actor)) return PortalActionResult.error("Du darfst dieses Portal nicht bearbeiten.");
+        Portal updated = portal.withGate(null, null);
+        saveUpdatedPortal(updated);
+        return PortalActionResult.ok("Redstone-Gate entfernt.");
+    }
+
+    public String exportFilterPreset(String presetName) {
+        ensureDefaultPresets();
+        PortalConfig.FilterPresetEntry entry = storage.getConfig().getFilterPresets().get(presetName);
+        if (entry == null) return null;
+        String json = new com.google.gson.Gson().toJson(entry);
+        return java.util.Base64.getEncoder().encodeToString(json.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    }
+
+    public PortalActionResult importFilterPreset(String presetName, String base64) {
+        if (!isValidPortalName(presetName)) return PortalActionResult.error("Ungültiger Preset-Name.");
+        try {
+            String json = new String(java.util.Base64.getDecoder().decode(base64), java.nio.charset.StandardCharsets.UTF_8);
+            PortalConfig.FilterPresetEntry entry = new com.google.gson.Gson().fromJson(json, PortalConfig.FilterPresetEntry.class);
+            if (entry == null) return PortalActionResult.error("Ungültiger Preset-Code.");
+            storage.getConfig().getFilterPresets().put(presetName, entry);
+            storage.save();
+            return PortalActionResult.ok("Preset '" + presetName + "' importiert.");
+        } catch (Exception e) {
+            return PortalActionResult.error("Konnte Preset-Code nicht dekodieren.");
+        }
     }
 
     private void saveUpdatedPortal(Portal updated) {

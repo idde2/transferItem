@@ -66,8 +66,12 @@ public class PortalMenuRenderer {
     }
 
     public void openPortalList(Player player) {
+        openPortalList(player, "ALL");
+    }
+
+    public void openPortalList(Player player, String filter) {
         PortalMenuHolder holder = PortalMenuHolder.listMenu();
-        Inventory inventory = Bukkit.createInventory(holder, 54, text("Portal Manager", NamedTextColor.GOLD));
+        Inventory inventory = Bukkit.createInventory(holder, 54, text("Portal Manager [" + filter + "]", NamedTextColor.GOLD));
         holder.setInventory(inventory);
 
         inventory.setItem(LIST_BACK_SLOT, createItem(
@@ -76,12 +80,25 @@ public class PortalMenuRenderer {
                 text("Menü schließen", NamedTextColor.GRAY)
         ));
 
-        List<Portal> playerPortals = portalService.getPlayerPortals(player.getUniqueId());
+        List<Portal> allPlayerPortals = portalService.getPlayerPortals(player.getUniqueId());
+        List<Portal> playerPortals = switch (filter) {
+            case "ACTIVE" -> allPlayerPortals.stream().filter(Portal::enabled).toList();
+            case "PAUSED" -> allPlayerPortals.stream().filter(p -> !p.enabled()).toList();
+            case "CHANNEL" -> allPlayerPortals.stream().filter(p -> p.channel() != null).toList();
+            default -> allPlayerPortals;
+        };
+
         inventory.setItem(LIST_STATS_SLOT, createItem(
                 Material.PAPER,
                 text("Statistiken", NamedTextColor.YELLOW),
-                text("Deine Portale: " + playerPortals.size(), NamedTextColor.GRAY),
+                text("Deine Portale: " + allPlayerPortals.size(), NamedTextColor.GRAY),
                 text("Gesamt auf Server: " + portalService.getTotalPortalCount(), NamedTextColor.DARK_GRAY)
+        ));
+
+        inventory.setItem(49, createItem(
+                Material.COMPASS,
+                text("Filter: " + filter, NamedTextColor.AQUA),
+                text("Klicken zum Wechseln (ALL / ACTIVE / PAUSED / CHANNEL)", NamedTextColor.GRAY)
         ));
 
         if (playerPortals.isEmpty()) {
@@ -155,7 +172,7 @@ public class PortalMenuRenderer {
 
         Portal portal = portalOpt.get();
         PortalMenuHolder holder = PortalMenuHolder.editMenu(portal.name());
-        Inventory inventory = Bukkit.createInventory(holder, 27, text("Edit: " + portal.name(), NamedTextColor.GOLD));
+        Inventory inventory = Bukkit.createInventory(holder, 54, text("Edit: " + portal.name(), NamedTextColor.GOLD));
         holder.setInventory(inventory);
 
         inventory.setItem(EDIT_BACK_SLOT, createItem(
@@ -233,6 +250,80 @@ public class PortalMenuRenderer {
                 text("Items per Klick hinzufügen/entfernen", NamedTextColor.GRAY)
         ));
 
+        inventory.setItem(27, createItem(
+                Material.MINECART,
+                text("Minecart-Transfer: " + (portal.transferMinecarts() ? "AN" : "AUS"), portal.transferMinecarts() ? NamedTextColor.GREEN : NamedTextColor.RED),
+                text("Klicken zum Umschalten", NamedTextColor.GRAY)
+        ));
+
+        inventory.setItem(28, createItem(
+                Material.EXPERIENCE_BOTTLE,
+                text("XP-Orb-Transfer: " + (portal.transferXpOrbs() ? "AN" : "AUS"), portal.transferXpOrbs() ? NamedTextColor.GREEN : NamedTextColor.RED),
+                text("Klicken zum Umschalten", NamedTextColor.GRAY)
+        ));
+
+        inventory.setItem(29, createItem(
+                Material.NAME_TAG,
+                text("NBT-Matching: " + (portal.matchNbt() ? "AN" : "AUS"), portal.matchNbt() ? NamedTextColor.GREEN : NamedTextColor.RED),
+                text("Klicken zum Umschalten", NamedTextColor.GRAY)
+        ));
+
+        inventory.setItem(30, createItem(
+                Material.IRON_INGOT,
+                text("Mindestmenge (min): " + portal.minTransferAmount(), NamedTextColor.AQUA),
+                text("Klicken zum Wechseln (1 / 8 / 16 / 32 / 64)", NamedTextColor.GRAY)
+        ));
+
+        inventory.setItem(31, createItem(
+                Material.CHEST,
+                text("Restmenge (keep): " + portal.keepInSource(), NamedTextColor.GOLD),
+                text("Klicken zum Wechseln (0 / 1 / 8 / 16 / 32)", NamedTextColor.GRAY)
+        ));
+
+        inventory.setItem(36, createItem(
+                Material.HOPPER,
+                text("Routing: " + portal.routingMode().name(), NamedTextColor.AQUA),
+                text("Extra-Ziele: " + portal.extraTargets().size(), NamedTextColor.GRAY),
+                text("Klicken zum Wechseln", NamedTextColor.DARK_GRAY)
+        ));
+
+        inventory.setItem(37, createItem(
+                Material.ENDER_EYE,
+                text("Extra-Ziel hinzufügen", NamedTextColor.GREEN),
+                text("Setzt Ziel auf Block in Blickrichtung", NamedTextColor.GRAY)
+        ));
+
+        inventory.setItem(38, createItem(
+                Material.LAVA_BUCKET,
+                text("Extra-Ziele leeren (" + portal.extraTargets().size() + ")", NamedTextColor.RED),
+                text("Klicken um alle Extra-Ziele zu entfernen", NamedTextColor.GRAY)
+        ));
+
+        inventory.setItem(40, createItem(
+                Material.REDSTONE_TORCH,
+                text("Redstone-Gate: " + (portal.gatePos() != null ? portal.gatePos().compact() : "Aus"), NamedTextColor.YELLOW),
+                text(portal.gatePos() != null ? "Klicken zum Entfernen" : "Klicken zum Setzen (Blickrichtung)", NamedTextColor.GRAY)
+        ));
+
+        inventory.setItem(42, createItem(
+                Material.ENDER_CHEST,
+                text("Kanal: " + (portal.channel() != null ? portal.channel() : "Keiner"), NamedTextColor.LIGHT_PURPLE),
+                text(portal.channel() != null ? "Klicken zum Entfernen" : "Per /portal modify channel setzen", NamedTextColor.GRAY)
+        ));
+
+        inventory.setItem(44, createItem(
+                Material.BOOK,
+                text("Filter-Preset wählen", NamedTextColor.LIGHT_PURPLE),
+                text("Klicken um ein Preset anzuwenden", NamedTextColor.GRAY)
+        ));
+
+        ItemStack filler = createItem(Material.GRAY_STAINED_GLASS_PANE, text(" ", NamedTextColor.DARK_GRAY));
+        for (int i = 0; i < inventory.getSize(); i++) {
+            if (inventory.getItem(i) == null) {
+                inventory.setItem(i, filler);
+            }
+        }
+
         player.openInventory(inventory);
     }
 
@@ -289,6 +380,29 @@ public class PortalMenuRenderer {
             ));
         }
 
+        player.openInventory(inventory);
+    }
+
+    public void openPortalPresets(Player player, String portalName) {
+        PortalMenuHolder holder = PortalMenuHolder.presetsMenu(portalName);
+        Inventory inventory = Bukkit.createInventory(holder, 27, text("Presets: " + portalName, NamedTextColor.LIGHT_PURPLE));
+        holder.setInventory(inventory);
+
+        inventory.setItem(22, createItem(
+                Material.ARROW,
+                text("Zurück", NamedTextColor.GRAY),
+                text("Zurück zum Bearbeiten", NamedTextColor.DARK_GRAY)
+        ));
+
+        int slot = 0;
+        for (String presetName : portalService.getFilterPresetNames()) {
+            if (slot >= 18) break;
+            inventory.setItem(slot++, createItem(
+                    Material.ENCHANTED_BOOK,
+                    text(presetName, NamedTextColor.AQUA),
+                    text("Klicken zum Anwenden", NamedTextColor.GRAY)
+            ));
+        }
         player.openInventory(inventory);
     }
 

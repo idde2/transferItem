@@ -78,13 +78,13 @@ public class PortalConfig {
         this.filterPresets = filterPresets != null ? filterPresets : new HashMap<>();
     }
 
-    public record TargetEntry(String world, int x, int y, int z) {
+    public record TargetEntry(String world, int x, int y, int z, Integer weight) {
         public PortalTarget toPortalTarget() {
-            return new PortalTarget(world, new BlockPos(x, y, z));
+            return new PortalTarget(world, new BlockPos(x, y, z), weight != null ? Math.max(1, weight) : 1);
         }
 
         public static TargetEntry fromPortalTarget(PortalTarget target) {
-            return new TargetEntry(target.world(), target.pos().x(), target.pos().y(), target.pos().z());
+            return new TargetEntry(target.world(), target.pos().x(), target.pos().y(), target.pos().z(), target.weight());
         }
     }
 
@@ -143,7 +143,9 @@ public class PortalConfig {
             String routingMode,
             Boolean transferMinecarts,
             Boolean transferXpOrbs,
-            String channel
+            String channel,
+            String gateWorld,
+            Integer gateX, Integer gateY, Integer gateZ
     ) {
         public static PortalEntry fromPortal(Portal portal) {
             List<String> filterNames = portal.itemFilter().stream()
@@ -176,7 +178,11 @@ public class PortalConfig {
                     portal.routingMode().name(),
                     portal.transferMinecarts(),
                     portal.transferXpOrbs(),
-                    portal.channel()
+                    portal.channel(),
+                    portal.gateWorld(),
+                    portal.gatePos() != null ? portal.gatePos().x() : null,
+                    portal.gatePos() != null ? portal.gatePos().y() : null,
+                    portal.gatePos() != null ? portal.gatePos().z() : null
             );
         }
 
@@ -276,6 +282,13 @@ public class PortalConfig {
 
         public boolean isTransferXpOrbsOrDefault() {
             return transferXpOrbs != null && transferXpOrbs;
+        }
+
+        public BlockPos toGatePos() {
+            if (gateWorld == null || gateX == null || gateY == null || gateZ == null) {
+                return null;
+            }
+            return new BlockPos(gateX, gateY, gateZ);
         }
     }
 }

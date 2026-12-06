@@ -57,6 +57,7 @@ public class PortalMenuListener implements Listener {
             case LIST -> handleListClick(player, holder, slot);
             case DETAIL -> holder.getPortalName().ifPresent(name -> handleDetailClick(player, name, slot));
             case EDIT -> holder.getPortalName().ifPresent(name -> handleEditClick(player, name, slot));
+            case PRESETS -> holder.getPortalName().ifPresent(name -> handlePresetsClick(player, name, slot, event.getCurrentItem()));
             case FILTER -> { }
         }
     }
@@ -66,7 +67,30 @@ public class PortalMenuListener implements Listener {
             player.closeInventory();
             return;
         }
+        if (slot == 49) {
+            String title = net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText()
+                    .serialize(player.getOpenInventory().title());
+            String next = "ACTIVE";
+            if (title.contains("[ACTIVE]")) next = "PAUSED";
+            else if (title.contains("[PAUSED]")) next = "CHANNEL";
+            else if (title.contains("[CHANNEL]")) next = "ALL";
+            renderer.openPortalList(player, next);
+            return;
+        }
         holder.getPortalAtSlot(slot).ifPresent(portalName -> renderer.openPortalDetail(player, portalName));
+    }
+
+    private void handlePresetsClick(Player player, String portalName, int slot, org.bukkit.inventory.ItemStack clicked) {
+        if (slot == 22) {
+            renderer.openPortalEdit(player, portalName);
+            return;
+        }
+        if (clicked != null && clicked.getType() == org.bukkit.Material.ENCHANTED_BOOK && clicked.hasItemMeta() && clicked.getItemMeta().hasDisplayName()) {
+            String presetName = net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText()
+                    .serialize(clicked.getItemMeta().displayName());
+            CommandMessages.sendResult(player, portalService.applyFilterPreset(player.getUniqueId(), portalName, presetName));
+            renderer.openPortalEdit(player, portalName);
+        }
     }
 
     private void handleDetailClick(Player player, String portalName, int slot) {
@@ -90,6 +114,61 @@ public class PortalMenuListener implements Listener {
 
     private void handleEditClick(Player player, String portalName, int slot) {
         switch (slot) {
+            case 27 -> toggleAndRefresh(player, portalName, portalService.toggleMinecarts(player.getUniqueId(), portalName));
+            case 28 -> toggleAndRefresh(player, portalName, portalService.toggleXpOrbs(player.getUniqueId(), portalName));
+            case 29 -> toggleAndRefresh(player, portalName, portalService.toggleMatchNbt(player.getUniqueId(), portalName));
+            case 30 -> portalService.getPortal(portalName).ifPresent(p -> {
+                int next = switch (p.minTransferAmount()) {
+                    case 1 -> 8;
+                    case 8 -> 16;
+                    case 16 -> 32;
+                    case 32 -> 64;
+                    default -> 1;
+                };
+                toggleAndRefresh(player, portalName, portalService.setMinTransferAmount(player.getUniqueId(), portalName, next));
+            });
+            case 31 -> portalService.getPortal(portalName).ifPresent(p -> {
+                int next = switch (p.keepInSource()) {
+                    case 0 -> 1;
+                    case 1 -> 8;
+                    case 8 -> 16;
+                    case 16 -> 32;
+                    default -> 0;
+                };
+                toggleAndRefresh(player, portalName, portalService.setKeepInSource(player.getUniqueId(), portalName, next));
+            });
+            case 36 -> portalService.getPortal(portalName).ifPresent(p -> {
+                var modes = de.eddi.transferItem.model.RoutingMode.values();
+                var next = modes[(p.routingMode().ordinal() + 1) % modes.length];
+                toggleAndRefresh(player, portalName, portalService.setRoutingMode(player.getUniqueId(), portalName, next));
+            });
+            case 37 -> {
+                org.bukkit.block.Block target = player.getTargetBlockExact(10);
+                if (target == null) {
+                    target = player.getLocation().getBlock();
+                }
+                var pos = new de.eddi.transferItem.model.BlockPos(target.getX(), target.getY(), target.getZ());
+                toggleAndRefresh(player, portalName, portalService.addExtraTarget(player.getUniqueId(), portalName, target.getWorld().getName(), pos, 1));
+            }
+            case 38 -> toggleAndRefresh(player, portalName, portalService.clearExtraTargets(player.getUniqueId(), portalName));
+            case 40 -> portalService.getPortal(portalName).ifPresent(p -> {
+                if (p.gatePos() != null) {
+                    toggleAndRefresh(player, portalName, portalService.clearGate(player.getUniqueId(), portalName));
+                } else {
+                    org.bukkit.block.Block target = player.getTargetBlockExact(10);
+                    if (target == null) {
+                        target = player.getLocation().getBlock();
+                    }
+                    var pos = new de.eddi.transferItem.model.BlockPos(target.getX(), target.getY(), target.getZ());
+                    toggleAndRefresh(player, portalName, portalService.setGate(player.getUniqueId(), portalName, target.getWorld().getName(), pos));
+                }
+            });
+            case 42 -> portalService.getPortal(portalName).ifPresent(p -> {
+                if (p.channel() != null) {
+                    toggleAndRefresh(player, portalName, portalService.setChannel(player.getUniqueId(), portalName, null));
+                }
+            });
+            case 44 -> renderer.openPortalPresets(player, portalName);
             case PortalMenuRenderer.EDIT_BACK_SLOT -> renderer.openPortalDetail(player, portalName);
             case PortalMenuRenderer.EDIT_POS1_SLOT -> renderer.startInteractivePositionEdit(player, portalName, 1);
             case PortalMenuRenderer.EDIT_POS2_SLOT -> renderer.startInteractivePositionEdit(player, portalName, 2);

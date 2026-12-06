@@ -73,6 +73,11 @@ public class PortalCommand implements CommandExecutor {
             case "modify" -> handleModify(player, args);
             case "preset" -> handlePreset(player, args);
             case "monitor" -> handleMonitor(player);
+            case "reload" -> {
+                portalService.reload();
+                CommandMessages.sendSuccess(player, "Konfiguration und Portale neu geladen.");
+            }
+            case "channel" -> handleChannelList(player, args);
             default -> sendHelpMessage(player);
         }
         return true;
@@ -260,7 +265,8 @@ public class PortalCommand implements CommandExecutor {
             case "filter" -> handleFilter(player, portalName, args);
             case "target" -> handleTarget(player, portalName, args);
             case "channel" -> handleChannel(player, portalName, args);
-            default -> CommandMessages.sendError(player, "Unbekannter Modus! Verfügbare Modi: setpos1, setpos2, rename, bounds, toggle, filter, target, channel");
+            case "gate" -> handleGate(player, portalName, args);
+            default -> CommandMessages.sendError(player, "Unbekannter Modus! Verfügbare Modi: setpos1, setpos2, rename, bounds, toggle, filter, target, channel, gate");
         }
     }
 
@@ -396,7 +402,7 @@ public class PortalCommand implements CommandExecutor {
         switch (action) {
             case "add" -> {
                 if (args.length < 7) {
-                    CommandMessages.sendError(player, "Verwendung: /portal modify " + portalName + " target add <X> <Y> <Z>");
+                    CommandMessages.sendError(player, "Verwendung: /portal modify " + portalName + " target add <X> <Y> <Z> [Gewicht]");
                     return;
                 }
                 Optional<BlockPos> pos = CoordinateParser.parsePos(args, 4, player.getLocation());
@@ -404,7 +410,43 @@ public class PortalCommand implements CommandExecutor {
                     CommandMessages.sendError(player, "Ungültige Koordinaten!");
                     return;
                 }
-                CommandMessages.sendResult(player, portalService.addExtraTarget(player.getUniqueId(), portalName, player.getWorld().getName(), pos.get()));
+                int weight = 1;
+                if (args.length >= 8) {
+                    try {
+                        weight = Math.max(1, Integer.parseInt(args[7]));
+                    } catch (NumberFormatException ignored) {
+                    }
+                }
+                CommandMessages.sendResult(player, portalService.addExtraTarget(player.getUniqueId(), portalName, player.getWorld().getName(), pos.get(), weight));
+            }
+            case "remove" -> {
+                if (args.length < 5) {
+                    CommandMessages.sendError(player, "Verwendung: /portal modify " + portalName + " target remove <Index>");
+                    return;
+                }
+                try {
+                    int idx = Integer.parseInt(args[4]);
+                    CommandMessages.sendResult(player, portalService.removeExtraTarget(player.getUniqueId(), portalName, idx));
+                } catch (NumberFormatException e) {
+                    CommandMessages.sendError(player, "Bitte gib einen gültigen Index an.");
+                }
+            }
+            case "list" -> {
+                Optional<Portal> p = portalService.getPortal(portalName);
+                if (p.isEmpty()) {
+                    CommandMessages.sendError(player, "Portal '" + portalName + "' existiert nicht.");
+                    return;
+                }
+                var extra = p.get().extraTargets();
+                if (extra.isEmpty()) {
+                    CommandMessages.sendInfo(player, "Keine Extra-Ziele für '" + portalName + "'.");
+                    return;
+                }
+                CommandMessages.sendInfo(player, "Extra-Ziele für '" + portalName + "' (" + p.get().routingMode().name() + "):");
+                for (int i = 0; i < extra.size(); i++) {
+                    var t = extra.get(i);
+                    CommandMessages.sendInfo(player, " [" + i + "] " + t.world() + " " + t.pos() + " (Gewicht: " + t.weight() + ")");
+                }
             }
             case "clear" -> CommandMessages.sendResult(player, portalService.clearExtraTargets(player.getUniqueId(), portalName));
             case "mode" -> {
@@ -453,8 +495,63 @@ public class PortalCommand implements CommandExecutor {
                 }
                 CommandMessages.sendResult(player, portalService.applyFilterPreset(player.getUniqueId(), args[2], args[3]));
             }
-            default -> CommandMessages.sendError(player, "Unbekannte Preset-Aktion! Nutze: save, apply, list");
+            case "export" -> {
+                if (args.length < 3) {
+                    CommandMessages.sendError(player, "Verwendung: /portal preset export <PresetName>");
+                    return;
+                }
+                String code = portalService.exportFilterPreset(args[2]);
+                if (code == null) {
+                    CommandMessages.sendError(player, "Preset '" + args[2] + "' nicht gefunden.");
+                    return;
+                }
+                player.sendMessage(Component.text("Preset-Code (klicken zum Kopieren):", NamedTextColor.GREEN));
+                player.sendMessage(Component.text(code, NamedTextColor.AQUA)
+                        .clickEvent(net.kyori.adventure.text.event.ClickEvent.copyToClipboard(code)));
+            }
+            case "import" -> {
+                if (args.length < 4) {
+                    CommandMessages.sendError(player, "Verwendung: /portal preset import <PresetName> <Code>");
+                    return;
+                }
+                CommandMessages.sendResult(player, portalService.importFilterPreset(args[2], args[3]));
+            }
+            default -> CommandMessages.sendError(player, "Unbekannte Preset-Aktion! Nutze: save, apply, list, export, import");
         }
+    }
+
+    private void handleGate(Player player, String portalName, String[] args) {
+        if (args.length < 4) {
+            CommandMessages.sendError(player, "Verwendung: /portal modify " + portalName + " gate <X> <Y> <Z> | clear");
+            return;
+        }
+        if (args[3].equalsIgnoreCase("clear")) {
+            CommandMessages.sendResult(player, portalService.clearGate(player.getUniqueId(), portalName));
+            return;
+        }
+        if (args.length < 6) {
+            CommandMessages.sendError(player, "Verwendung: /portal modify " + portalName + " gate <X> <Y> <Z>");
+            return;
+        }
+        Optional<BlockPos> pos = CoordinateParser.parsePos(args, 3, player.getLocation());
+        if (pos.isEmpty()) {
+            CommandMessages.sendError(player, "Ungültige Koordinaten!");
+            return;
+        }
+        CommandMessages.sendResult(player, portalService.setGate(player.getUniqueId(), portalName, player.getWorld().getName(), pos.get()));
+    }
+
+    private void handleChannelList(Player player, String[] args) {
+        if (args.length < 2) {
+            CommandMessages.sendError(player, "Verwendung: /portal channel <KanalName>");
+            return;
+        }
+        List<Portal> inChannel = portalService.getPortalsByChannel(args[1]);
+        if (inChannel.isEmpty()) {
+            CommandMessages.sendInfo(player, "Keine Portale im Kanal '" + args[1] + "'.");
+            return;
+        }
+        CommandMessages.sendInfo(player, "Portale im Kanal '" + args[1] + "': " + inChannel.stream().map(Portal::name).collect(java.util.stream.Collectors.joining(", ")));
     }
 
     private void handleMonitor(Player player) {

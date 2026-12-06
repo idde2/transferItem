@@ -55,10 +55,14 @@ public class WireframeService {
 
         BlockPos p1 = portal.pos1();
         BlockPos p2 = portal.pos2();
+        BlockPos gatePos = portal.gatePos();
+        World gateWorld = portal.gateWorld() != null ? Bukkit.getWorld(portal.gateWorld()) : null;
         Particle.DustOptions dust1 = new Particle.DustOptions(Color.YELLOW, 1.0f);
         Particle.DustOptions dust2 = new Particle.DustOptions(color, 1.0f);
+        Particle.DustOptions dustGate = new Particle.DustOptions(Color.RED, 1.0f);
         Location cursor1 = world1 != null ? new Location(world1, 0, 0, 0) : null;
         Location cursor2 = world2 != null ? new Location(world2, 0, 0, 0) : null;
+        Location cursorGate = gateWorld != null ? new Location(gateWorld, 0, 0, 0) : null;
 
         BukkitTask task = new BukkitRunnable() {
             long elapsed = 0;
@@ -75,6 +79,9 @@ public class WireframeService {
                 }
                 if (world2 != null && cursor2 != null && !portal.isSingleBlock() && world2.isChunkLoaded(p2.x() >> 4, p2.z() >> 4)) {
                     drawBoxEdges(world2, cursor2, p2.x(), p2.y(), p2.z(), p2.x() + 1.0, p2.y() + 1.0, p2.z() + 1.0, PARTICLE_STEP, dust2);
+                }
+                if (gateWorld != null && gatePos != null && cursorGate != null && gateWorld.isChunkLoaded(gatePos.x() >> 4, gatePos.z() >> 4)) {
+                    drawBoxEdges(gateWorld, cursorGate, gatePos.x(), gatePos.y(), gatePos.z(), gatePos.x() + 1.0, gatePos.y() + 1.0, gatePos.z() + 1.0, PARTICLE_STEP, dustGate);
                 }
                 elapsed += PERIOD_TICKS;
             }

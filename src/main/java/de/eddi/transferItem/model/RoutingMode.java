@@ -6,6 +6,7 @@ package de.eddi.transferItem.model;
 public enum RoutingMode {
     SINGLE,
     ROUND_ROBIN,
+    WEIGHTED_ROUND_ROBIN,
     PRIORITY_OVERFLOW;
 
     public static RoutingMode fromString(String value) {
