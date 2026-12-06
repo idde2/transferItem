@@ -67,5 +67,7 @@ Alle Funktionen sind über **`/portal`** (Aliase: `/pm`, `/portalmanager`) errei
 mvn clean package
 ```
 
+
+(readme.md mit Ki erstellt)
 Die fertige `.jar`-Datei liegt anschließend im Ordner `target/`.
 
