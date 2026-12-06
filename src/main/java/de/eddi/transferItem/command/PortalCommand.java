@@ -4,8 +4,10 @@ import de.eddi.transferItem.gui.PortalMenuRenderer;
 import de.eddi.transferItem.model.BlockPos;
 import de.eddi.transferItem.model.FilterMode;
 import de.eddi.transferItem.model.Portal;
+import de.eddi.transferItem.model.RoutingMode;
 import de.eddi.transferItem.service.PortalActionResult;
 import de.eddi.transferItem.service.PortalService;
+import de.eddi.transferItem.service.PortalTransferService;
 import de.eddi.transferItem.service.WireframeService;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
@@ -29,15 +31,18 @@ public class PortalCommand implements CommandExecutor {
     private final PortalService portalService;
     private final WireframeService wireframeService;
     private final PortalMenuRenderer menuRenderer;
+    private final PortalTransferService transferService;
 
     public PortalCommand(
             PortalService portalService,
             WireframeService wireframeService,
-            PortalMenuRenderer menuRenderer
+            PortalMenuRenderer menuRenderer,
+            PortalTransferService transferService
     ) {
         this.portalService = portalService;
         this.wireframeService = wireframeService;
         this.menuRenderer = menuRenderer;
+        this.transferService = transferService;
     }
 
     @Override
@@ -66,6 +71,8 @@ public class PortalCommand implements CommandExecutor {
             case "delete" -> handleDelete(player, args);
             case "preview" -> handlePreview(player, args);
             case "modify" -> handleModify(player, args);
+            case "preset" -> handlePreset(player, args);
+            case "monitor" -> handleMonitor(player);
             default -> sendHelpMessage(player);
         }
         return true;
@@ -251,7 +258,9 @@ public class PortalCommand implements CommandExecutor {
             }
             case "toggle" -> handleToggle(player, portalName, args);
             case "filter" -> handleFilter(player, portalName, args);
-            default -> CommandMessages.sendError(player, "Unbekannter Modus! Verfügbare Modi: setpos1, setpos2, rename, bounds, toggle, filter");
+            case "target" -> handleTarget(player, portalName, args);
+            case "channel" -> handleChannel(player, portalName, args);
+            default -> CommandMessages.sendError(player, "Unbekannter Modus! Verfügbare Modi: setpos1, setpos2, rename, bounds, toggle, filter, target, channel");
         }
     }
 
@@ -266,7 +275,10 @@ public class PortalCommand implements CommandExecutor {
             case "items" -> portalService.toggleTransferItems(player.getUniqueId(), portalName);
             case "redstone" -> portalService.toggleTransferRedstone(player.getUniqueId(), portalName);
             case "bidirectional" -> portalService.toggleBidirectional(player.getUniqueId(), portalName);
-            default -> PortalActionResult.error("Unbekannte Option! Nutze: enabled, items, redstone, bidirectional");
+            case "minecarts" -> portalService.toggleMinecarts(player.getUniqueId(), portalName);
+            case "xporbs" -> portalService.toggleXpOrbs(player.getUniqueId(), portalName);
+            case "nbt" -> portalService.toggleMatchNbt(player.getUniqueId(), portalName);
+            default -> PortalActionResult.error("Unbekannte Option! Nutze: enabled, items, redstone, bidirectional, minecarts, xporbs, nbt");
         };
         CommandMessages.sendResult(player, result);
     }
@@ -282,7 +294,39 @@ public class PortalCommand implements CommandExecutor {
             return;
         }
         if (action.equals("mode")) {
+            if (action.equals("addtag")) {
             if (args.length < 5) {
+                CommandMessages.sendError(player, "Verwendung: /portal modify " + portalName + " filter addtag <#minecraft:logs>");
+                return;
+            }
+            CommandMessages.sendResult(player, portalService.addTagFilter(player.getUniqueId(), portalName, args[4]));
+            return;
+        }
+        if (action.equals("removetag")) {
+            if (args.length < 5) {
+                CommandMessages.sendError(player, "Verwendung: /portal modify " + portalName + " filter removetag <#minecraft:logs>");
+                return;
+            }
+            CommandMessages.sendResult(player, portalService.removeTagFilter(player.getUniqueId(), portalName, args[4]));
+            return;
+        }
+        if (action.equals("min") || action.equals("keep")) {
+            if (args.length < 5) {
+                CommandMessages.sendError(player, "Verwendung: /portal modify " + portalName + " filter " + action + " <Anzahl>");
+                return;
+            }
+            try {
+                int val = Integer.parseInt(args[4]);
+                PortalActionResult res = action.equals("min")
+                        ? portalService.setMinTransferAmount(player.getUniqueId(), portalName, val)
+                        : portalService.setKeepInSource(player.getUniqueId(), portalName, val);
+                CommandMessages.sendResult(player, res);
+            } catch (NumberFormatException e) {
+                CommandMessages.sendError(player, "Bitte gib eine gültige Zahl an.");
+            }
+            return;
+        }
+        if (args.length < 5) {
                 CommandMessages.sendResult(player, portalService.toggleFilterMode(player.getUniqueId(), portalName));
                 return;
             }
@@ -291,6 +335,38 @@ public class PortalCommand implements CommandExecutor {
                 CommandMessages.sendResult(player, portalService.setFilterMode(player.getUniqueId(), portalName, mode));
             } catch (IllegalArgumentException e) {
                 CommandMessages.sendError(player, "Unbekannter Modus! Nutze: whitelist oder blacklist");
+            }
+            return;
+        }
+        if (action.equals("addtag")) {
+            if (args.length < 5) {
+                CommandMessages.sendError(player, "Verwendung: /portal modify " + portalName + " filter addtag <#minecraft:logs>");
+                return;
+            }
+            CommandMessages.sendResult(player, portalService.addTagFilter(player.getUniqueId(), portalName, args[4]));
+            return;
+        }
+        if (action.equals("removetag")) {
+            if (args.length < 5) {
+                CommandMessages.sendError(player, "Verwendung: /portal modify " + portalName + " filter removetag <#minecraft:logs>");
+                return;
+            }
+            CommandMessages.sendResult(player, portalService.removeTagFilter(player.getUniqueId(), portalName, args[4]));
+            return;
+        }
+        if (action.equals("min") || action.equals("keep")) {
+            if (args.length < 5) {
+                CommandMessages.sendError(player, "Verwendung: /portal modify " + portalName + " filter " + action + " <Anzahl>");
+                return;
+            }
+            try {
+                int val = Integer.parseInt(args[4]);
+                PortalActionResult res = action.equals("min")
+                        ? portalService.setMinTransferAmount(player.getUniqueId(), portalName, val)
+                        : portalService.setKeepInSource(player.getUniqueId(), portalName, val);
+                CommandMessages.sendResult(player, res);
+            } catch (NumberFormatException e) {
+                CommandMessages.sendError(player, "Bitte gib eine gültige Zahl an.");
             }
             return;
         }
@@ -309,6 +385,101 @@ public class PortalCommand implements CommandExecutor {
             default -> PortalActionResult.error("Unbekannte Filter-Aktion! Nutze: add, remove, clear, mode");
         };
         CommandMessages.sendResult(player, result);
+    }
+
+    private void handleTarget(Player player, String portalName, String[] args) {
+        if (args.length < 4) {
+            CommandMessages.sendError(player, "Verwendung: /portal modify " + portalName + " target <add <X> <Y> <Z>|clear|mode <single|round_robin|priority_overflow>>");
+            return;
+        }
+        String action = args[3].toLowerCase(Locale.ROOT);
+        switch (action) {
+            case "add" -> {
+                if (args.length < 7) {
+                    CommandMessages.sendError(player, "Verwendung: /portal modify " + portalName + " target add <X> <Y> <Z>");
+                    return;
+                }
+                Optional<BlockPos> pos = CoordinateParser.parsePos(args, 4, player.getLocation());
+                if (pos.isEmpty()) {
+                    CommandMessages.sendError(player, "Ungültige Koordinaten!");
+                    return;
+                }
+                CommandMessages.sendResult(player, portalService.addExtraTarget(player.getUniqueId(), portalName, player.getWorld().getName(), pos.get()));
+            }
+            case "clear" -> CommandMessages.sendResult(player, portalService.clearExtraTargets(player.getUniqueId(), portalName));
+            case "mode" -> {
+                if (args.length < 5) {
+                    CommandMessages.sendError(player, "Nutze: single, round_robin oder priority_overflow");
+                    return;
+                }
+                RoutingMode mode = RoutingMode.fromString(args[4]);
+                CommandMessages.sendResult(player, portalService.setRoutingMode(player.getUniqueId(), portalName, mode));
+            }
+            default -> CommandMessages.sendError(player, "Unbekannte Target-Aktion! Nutze: add, clear, mode");
+        }
+    }
+
+    private void handleChannel(Player player, String portalName, String[] args) {
+        if (args.length < 4) {
+            CommandMessages.sendError(player, "Verwendung: /portal modify " + portalName + " channel <KanalName|none>");
+            return;
+        }
+        String ch = args[3].equalsIgnoreCase("none") ? null : args[3];
+        CommandMessages.sendResult(player, portalService.setChannel(player.getUniqueId(), portalName, ch));
+    }
+
+    private void handlePreset(Player player, String[] args) {
+        if (args.length < 2) {
+            CommandMessages.sendError(player, "Verwendung: /portal preset <save <Portal> <Preset>|apply <Portal> <Preset>|list>");
+            return;
+        }
+        String action = args[1].toLowerCase(Locale.ROOT);
+        switch (action) {
+            case "list" -> {
+                var names = portalService.getFilterPresetNames();
+                CommandMessages.sendInfo(player, names.isEmpty() ? "Keine Presets gespeichert." : "Presets: " + String.join(", ", names));
+            }
+            case "save" -> {
+                if (args.length < 4) {
+                    CommandMessages.sendError(player, "Verwendung: /portal preset save <Portal> <PresetName>");
+                    return;
+                }
+                CommandMessages.sendResult(player, portalService.saveFilterPreset(player.getUniqueId(), args[2], args[3]));
+            }
+            case "apply" -> {
+                if (args.length < 4) {
+                    CommandMessages.sendError(player, "Verwendung: /portal preset apply <Portal> <PresetName>");
+                    return;
+                }
+                CommandMessages.sendResult(player, portalService.applyFilterPreset(player.getUniqueId(), args[2], args[3]));
+            }
+            default -> CommandMessages.sendError(player, "Unbekannte Preset-Aktion! Nutze: save, apply, list");
+        }
+    }
+
+    private void handleMonitor(Player player) {
+        double tickMs = transferService.getLastTickDurationNanos() / 1_000_000.0;
+        int total = portalService.getAllPortals().size();
+        int sleeping = transferService.getSleepingPortalCount();
+        int tempChunks = transferService.getTemporaryLoadedChunkCount();
+        long totalChunks = transferService.getTotalChunkLoads();
+
+        player.sendMessage(Component.text("===== Portal Monitor =====", NamedTextColor.GOLD));
+        player.sendMessage(labeledLine("Letzter Tick: ", String.format(Locale.US, "%.3f ms", tickMs)));
+        player.sendMessage(labeledLine("Portale (Schlafend / Gesamt): ", sleeping + " / " + total));
+        player.sendMessage(labeledLine("Temp. geladene Chunks (Aktiv / Gesamt): ", tempChunks + " / " + totalChunks));
+
+        List<Portal> top = portalService.getAllPortals().stream()
+                .sorted((a, b) -> Long.compare(b.transferredItems(), a.transferredItems()))
+                .limit(5)
+                .toList();
+        if (!top.isEmpty()) {
+            player.sendMessage(Component.text("Top 5 aktivste Portale:", NamedTextColor.YELLOW));
+            for (Portal p : top) {
+                player.sendMessage(Component.text(" - " + p.name() + ": ", NamedTextColor.WHITE)
+                        .append(Component.text(p.transferredItems() + " Items", NamedTextColor.AQUA)));
+            }
+        }
     }
 
     private Optional<Portal> requireOwnedPortal(Player player, String portalName, String actionVerb) {
@@ -333,8 +504,10 @@ public class PortalCommand implements CommandExecutor {
         player.sendMessage(helpLine("/portal info <Name>", "Zeigt Details eines Portals"));
         player.sendMessage(helpLine("/portal preview <Name> [pos1|pos2|box]", "Zeigt die Wireframe-Vorschau"));
         player.sendMessage(helpLine("/portal delete <Name>", "Löscht ein Portal"));
-        player.sendMessage(helpLine("/portal modify <Name> <Modus>", "Ändert Positionen, Namen oder Filter"));
-        player.sendMessage(Component.text("Modi für 'modify': setpos1, setpos2, rename, bounds, toggle, filter", NamedTextColor.GRAY));
+        player.sendMessage(helpLine("/portal modify <Name> <Modus>", "Ändert Positionen, Namen, Filter, Targets oder Kanal"));
+        player.sendMessage(helpLine("/portal preset <save|apply|list>", "Verwaltet Filter-Presets"));
+        player.sendMessage(helpLine("/portal monitor", "Zeigt Performance & Top-Portale"));
+        player.sendMessage(Component.text("Modi für 'modify': setpos1, setpos2, rename, bounds, toggle, filter, target, channel", NamedTextColor.GRAY));
     }
 
     private static Component helpLine(String cmd, String description) {

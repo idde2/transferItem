@@ -39,17 +39,17 @@ public final class TransferItem extends JavaPlugin {
 
         PortalMenuRenderer menuRenderer = new PortalMenuRenderer(portalService, this.setupService);
 
+        this.transferService = new PortalTransferService(this, portalService);
+
         registerCommand(
                 "portal",
-                new PortalCommand(portalService, this.wireframeService, menuRenderer),
+                new PortalCommand(portalService, this.wireframeService, menuRenderer, this.transferService),
                 new PortalTabCompleter(portalService)
         );
 
         PluginManager pluginManager = Bukkit.getPluginManager();
         pluginManager.registerEvents(new PortalMenuListener(portalService, this.wireframeService, menuRenderer), this);
         pluginManager.registerEvents(new PortalSetupListener(portalService, this.setupService, this.wireframeService), this);
-
-        this.transferService = new PortalTransferService(this, portalService);
         pluginManager.registerEvents(this.transferService, this);
         this.transferService.start();
     }

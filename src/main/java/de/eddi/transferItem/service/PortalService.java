@@ -68,7 +68,16 @@ public class PortalService {
                     raw.isTransferRedstoneOrDefault(),
                     raw.filterModeOrDefault(),
                     raw.toItemFilterSet(),
-                    raw.transferredItemsOrDefault()
+                    raw.transferredItemsOrDefault(),
+                    raw.toTagFilterSet(),
+                    raw.isMatchNbtOrDefault(),
+                    raw.minTransferAmountOrDefault(),
+                    raw.keepInSourceOrDefault(),
+                    raw.toExtraTargetsList(),
+                    raw.routingModeOrDefault(),
+                    raw.isTransferMinecartsOrDefault(),
+                    raw.isTransferXpOrbsOrDefault(),
+                    raw.channel()
             );
             portalsByName.put(name, portal);
         }
@@ -387,6 +396,172 @@ public class PortalService {
         Portal updated = portal.withTransferredItems(portal.transferredItems() + delta);
         portalsByName.put(name, updated);
         storage.getConfig().getPortals().put(name, PortalConfig.PortalEntry.fromPortal(updated));
+    }
+
+    // --- #2 Extended Item Filters ---
+
+    public PortalActionResult<Portal> addTagFilter(UUID actor, String name, String tag) {
+        Portal portal = portalsByName.get(name);
+        if (portal == null) return PortalActionResult.fail("Portal '" + name + "' wurde nicht gefunden.");
+        if (!portal.isOwnedBy(actor)) return PortalActionResult.fail("Du darfst dieses Portal nicht bearbeiten.");
+        if (tag == null || tag.isBlank()) return PortalActionResult.fail("Ungültiger Tag.");
+        String normalized = tag.startsWith("#") ? tag.substring(1).trim().toLowerCase() : tag.trim().toLowerCase();
+        Set<String> updatedTags = new java.util.HashSet<>(portal.tagFilters());
+        updatedTags.add(normalized);
+        Portal updated = portal.withTagFilters(updatedTags);
+        saveUpdatedPortal(updated);
+        return PortalActionResult.ok("Tag-Filter '#" + normalized + "' hinzugefügt.", updated);
+    }
+
+    public PortalActionResult<Portal> removeTagFilter(UUID actor, String name, String tag) {
+        Portal portal = portalsByName.get(name);
+        if (portal == null) return PortalActionResult.fail("Portal '" + name + "' wurde nicht gefunden.");
+        if (!portal.isOwnedBy(actor)) return PortalActionResult.fail("Du darfst dieses Portal nicht bearbeiten.");
+        String normalized = tag == null ? "" : (tag.startsWith("#") ? tag.substring(1).trim().toLowerCase() : tag.trim().toLowerCase());
+        Set<String> updatedTags = new java.util.HashSet<>(portal.tagFilters());
+        if (!updatedTags.remove(normalized)) {
+            return PortalActionResult.fail("Tag '#" + normalized + "' war nicht im Filter.");
+        }
+        Portal updated = portal.withTagFilters(updatedTags);
+        saveUpdatedPortal(updated);
+        return PortalActionResult.ok("Tag-Filter '#" + normalized + "' entfernt.", updated);
+    }
+
+    public PortalActionResult<Portal> toggleMatchNbt(UUID actor, String name) {
+        Portal portal = portalsByName.get(name);
+        if (portal == null) return PortalActionResult.fail("Portal '" + name + "' wurde nicht gefunden.");
+        if (!portal.isOwnedBy(actor)) return PortalActionResult.fail("Du darfst dieses Portal nicht bearbeiten.");
+        Portal updated = portal.withMatchNbt(!portal.matchNbt());
+        saveUpdatedPortal(updated);
+        return PortalActionResult.ok("NBT/Component-Matching: " + (updated.matchNbt() ? "AN" : "AUS"), updated);
+    }
+
+    public PortalActionResult<Portal> setMinTransferAmount(UUID actor, String name, int amount) {
+        Portal portal = portalsByName.get(name);
+        if (portal == null) return PortalActionResult.fail("Portal '" + name + "' wurde nicht gefunden.");
+        if (!portal.isOwnedBy(actor)) return PortalActionResult.fail("Du darfst dieses Portal nicht bearbeiten.");
+        Portal updated = portal.withMinTransferAmount(Math.max(1, amount));
+        saveUpdatedPortal(updated);
+        return PortalActionResult.ok("Mindestmenge zum Transfer auf " + updated.minTransferAmount() + " gesetzt.", updated);
+    }
+
+    public PortalActionResult<Portal> setKeepInSource(UUID actor, String name, int amount) {
+        Portal portal = portalsByName.get(name);
+        if (portal == null) return PortalActionResult.fail("Portal '" + name + "' wurde nicht gefunden.");
+        if (!portal.isOwnedBy(actor)) return PortalActionResult.fail("Du darfst dieses Portal nicht bearbeiten.");
+        Portal updated = portal.withKeepInSource(Math.max(0, amount));
+        saveUpdatedPortal(updated);
+        return PortalActionResult.ok("Restmenge in Quelle auf " + updated.keepInSource() + " gesetzt.", updated);
+    }
+
+    // --- #1 1-to-N Routing ---
+
+    public PortalActionResult<Portal> addExtraTarget(UUID actor, String name, String world, de.eddi.transferItem.model.BlockPos pos) {
+        Portal portal = portalsByName.get(name);
+        if (portal == null) return PortalActionResult.fail("Portal '" + name + "' wurde nicht gefunden.");
+        if (!portal.isOwnedBy(actor)) return PortalActionResult.fail("Du darfst dieses Portal nicht bearbeiten.");
+        java.util.List<de.eddi.transferItem.model.PortalTarget> targets = new java.util.ArrayList<>(portal.extraTargets());
+        de.eddi.transferItem.model.PortalTarget newTarget = new de.eddi.transferItem.model.PortalTarget(world, pos);
+        if (targets.contains(newTarget) || (portal.world2().equals(world) && portal.pos2().equals(pos))) {
+            return PortalActionResult.fail("Dieses Ziel ist bereits vorhanden.");
+        }
+        targets.add(newTarget);
+        Portal updated = portal.withExtraTargets(targets);
+        if (updated.routingMode() == de.eddi.transferItem.model.RoutingMode.SINGLE) {
+            updated = updated.withRoutingMode(de.eddi.transferItem.model.RoutingMode.ROUND_ROBIN);
+        }
+        saveUpdatedPortal(updated);
+        return PortalActionResult.ok("Zusätzliches Ziel hinzugefügt (" + targets.size() + " Extra-Ziele).", updated);
+    }
+
+    public PortalActionResult<Portal> clearExtraTargets(UUID actor, String name) {
+        Portal portal = portalsByName.get(name);
+        if (portal == null) return PortalActionResult.fail("Portal '" + name + "' wurde nicht gefunden.");
+        if (!portal.isOwnedBy(actor)) return PortalActionResult.fail("Du darfst dieses Portal nicht bearbeiten.");
+        Portal updated = portal.withExtraTargets(java.util.List.of())
+                .withRoutingMode(de.eddi.transferItem.model.RoutingMode.SINGLE);
+        saveUpdatedPortal(updated);
+        return PortalActionResult.ok("Alle Extra-Ziele entfernt.", updated);
+    }
+
+    public PortalActionResult<Portal> setRoutingMode(UUID actor, String name, de.eddi.transferItem.model.RoutingMode mode) {
+        Portal portal = portalsByName.get(name);
+        if (portal == null) return PortalActionResult.fail("Portal '" + name + "' wurde nicht gefunden.");
+        if (!portal.isOwnedBy(actor)) return PortalActionResult.fail("Du darfst dieses Portal nicht bearbeiten.");
+        Portal updated = portal.withRoutingMode(mode);
+        saveUpdatedPortal(updated);
+        return PortalActionResult.ok("Routing-Modus auf " + mode.name() + " gesetzt.", updated);
+    }
+
+    // --- #6 Entity Transfer ---
+
+    public PortalActionResult<Portal> toggleMinecarts(UUID actor, String name) {
+        Portal portal = portalsByName.get(name);
+        if (portal == null) return PortalActionResult.fail("Portal '" + name + "' wurde nicht gefunden.");
+        if (!portal.isOwnedBy(actor)) return PortalActionResult.fail("Du darfst dieses Portal nicht bearbeiten.");
+        Portal updated = portal.withTransferMinecarts(!portal.transferMinecarts());
+        saveUpdatedPortal(updated);
+        return PortalActionResult.ok("Minecart-Transfer: " + (updated.transferMinecarts() ? "AN" : "AUS"), updated);
+    }
+
+    public PortalActionResult<Portal> toggleXpOrbs(UUID actor, String name) {
+        Portal portal = portalsByName.get(name);
+        if (portal == null) return PortalActionResult.fail("Portal '" + name + "' wurde nicht gefunden.");
+        if (!portal.isOwnedBy(actor)) return PortalActionResult.fail("Du darfst dieses Portal nicht bearbeiten.");
+        Portal updated = portal.withTransferXpOrbs(!portal.transferXpOrbs());
+        saveUpdatedPortal(updated);
+        return PortalActionResult.ok("XP-Orb-Transfer: " + (updated.transferXpOrbs() ? "AN" : "AUS"), updated);
+    }
+
+    // --- #9 Portal Groups / Channels & Presets ---
+
+    public PortalActionResult<Portal> setChannel(UUID actor, String name, String channel) {
+        Portal portal = portalsByName.get(name);
+        if (portal == null) return PortalActionResult.fail("Portal '" + name + "' wurde nicht gefunden.");
+        if (!portal.isOwnedBy(actor)) return PortalActionResult.fail("Du darfst dieses Portal nicht bearbeiten.");
+        Portal updated = portal.withChannel(channel);
+        saveUpdatedPortal(updated);
+        return PortalActionResult.ok(updated.channel() == null ? "Kanal entfernt." : "Kanal auf '" + updated.channel() + "' gesetzt.", updated);
+    }
+
+    public java.util.List<Portal> getPortalsByChannel(String channel) {
+        if (channel == null || channel.isBlank()) return java.util.List.of();
+        return portalsByName.values().stream()
+                .filter(p -> channel.equalsIgnoreCase(p.channel()))
+                .toList();
+    }
+
+    public PortalActionResult<de.eddi.transferItem.model.FilterPreset> saveFilterPreset(UUID actor, String portalName, String presetName) {
+        Portal portal = portalsByName.get(portalName);
+        if (portal == null) return PortalActionResult.fail("Portal '" + portalName + "' wurde nicht gefunden.");
+        if (!portal.isOwnedBy(actor)) return PortalActionResult.fail("Du darfst dieses Portal nicht bearbeiten.");
+        if (!isValidPortalName(presetName)) return PortalActionResult.fail("Ungültiger Preset-Name.");
+        de.eddi.transferItem.model.FilterPreset preset = new de.eddi.transferItem.model.FilterPreset(
+                presetName, portal.filterMode(), portal.itemFilter(), portal.tagFilters(), portal.matchNbt()
+        );
+        storage.getConfig().getFilterPresets().put(presetName, PortalConfig.FilterPresetEntry.fromFilterPreset(preset));
+        storage.save();
+        return PortalActionResult.ok("Filter-Preset '" + presetName + "' gespeichert.", preset);
+    }
+
+    public PortalActionResult<Portal> applyFilterPreset(UUID actor, String portalName, String presetName) {
+        Portal portal = portalsByName.get(portalName);
+        if (portal == null) return PortalActionResult.fail("Portal '" + portalName + "' wurde nicht gefunden.");
+        if (!portal.isOwnedBy(actor)) return PortalActionResult.fail("Du darfst dieses Portal nicht bearbeiten.");
+        PortalConfig.FilterPresetEntry entry = storage.getConfig().getFilterPresets().get(presetName);
+        if (entry == null) return PortalActionResult.fail("Preset '" + presetName + "' wurde nicht gefunden.");
+        de.eddi.transferItem.model.FilterPreset preset = entry.toFilterPreset(presetName);
+        Portal updated = portal
+                .withFilterMode(preset.filterMode())
+                .withItemFilter(preset.itemFilter())
+                .withTagFilters(preset.tagFilters())
+                .withMatchNbt(preset.matchNbt());
+        saveUpdatedPortal(updated);
+        return PortalActionResult.ok("Filter-Preset '" + presetName + "' angewendet.", updated);
+    }
+
+    public java.util.Set<String> getFilterPresetNames() {
+        return java.util.Set.copyOf(storage.getConfig().getFilterPresets().keySet());
     }
 
     private void saveUpdatedPortal(Portal updated) {

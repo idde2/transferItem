@@ -19,6 +19,7 @@ public class PortalConfig {
     private long transferPeriodTicks = 2L;
     private Map<String, PortalEntry> portals = new HashMap<>();
     private Map<String, List<String>> players = new HashMap<>();
+    private Map<String, FilterPresetEntry> filterPresets = new HashMap<>();
 
     public boolean isDebugWireframe() {
         return debugWireframe;
@@ -66,6 +67,62 @@ public class PortalConfig {
         this.players = players != null ? players : new HashMap<>();
     }
 
+    public Map<String, FilterPresetEntry> getFilterPresets() {
+        if (filterPresets == null) {
+            filterPresets = new HashMap<>();
+        }
+        return filterPresets;
+    }
+
+    public void setFilterPresets(Map<String, FilterPresetEntry> filterPresets) {
+        this.filterPresets = filterPresets != null ? filterPresets : new HashMap<>();
+    }
+
+    public record TargetEntry(String world, int x, int y, int z) {
+        public PortalTarget toPortalTarget() {
+            return new PortalTarget(world, new BlockPos(x, y, z));
+        }
+
+        public static TargetEntry fromPortalTarget(PortalTarget target) {
+            return new TargetEntry(target.world(), target.pos().x(), target.pos().y(), target.pos().z());
+        }
+    }
+
+    public record FilterPresetEntry(
+            String filterMode,
+            List<String> itemFilter,
+            List<String> tagFilters,
+            Boolean matchNbt
+    ) {
+        public FilterPreset toFilterPreset(String name) {
+            FilterMode mode = FilterMode.WHITELIST;
+            if (filterMode != null) {
+                try {
+                    mode = FilterMode.valueOf(filterMode);
+                } catch (IllegalArgumentException ignored) {
+                }
+            }
+            Set<Material> mats = new HashSet<>();
+            if (itemFilter != null) {
+                for (String raw : itemFilter) {
+                    Material m = raw != null ? Material.matchMaterial(raw) : null;
+                    if (m != null) mats.add(m);
+                }
+            }
+            Set<String> tags = tagFilters != null ? Set.copyOf(tagFilters) : Set.of();
+            return new FilterPreset(name, mode, mats, tags, matchNbt != null && matchNbt);
+        }
+
+        public static FilterPresetEntry fromFilterPreset(FilterPreset preset) {
+            return new FilterPresetEntry(
+                    preset.filterMode().name(),
+                    preset.itemFilter().stream().map(Material::name).sorted().toList(),
+                    preset.tagFilters().stream().sorted().toList(),
+                    preset.matchNbt()
+            );
+        }
+    }
+
     public record PortalEntry(
             String world,
             String world2,
@@ -77,12 +134,27 @@ public class PortalConfig {
             Boolean transferRedstone,
             String filterMode,
             List<String> itemFilter,
-            Long transferredItems
+            Long transferredItems,
+            List<String> tagFilters,
+            Boolean matchNbt,
+            Integer minTransferAmount,
+            Integer keepInSource,
+            List<TargetEntry> extraTargets,
+            String routingMode,
+            Boolean transferMinecarts,
+            Boolean transferXpOrbs,
+            String channel
     ) {
         public static PortalEntry fromPortal(Portal portal) {
             List<String> filterNames = portal.itemFilter().stream()
                     .map(Material::name)
                     .sorted()
+                    .toList();
+            List<String> tagNames = portal.tagFilters().stream()
+                    .sorted()
+                    .toList();
+            List<TargetEntry> extra = portal.extraTargets().stream()
+                    .map(TargetEntry::fromPortalTarget)
                     .toList();
             return new PortalEntry(
                     portal.world1(),
@@ -95,7 +167,16 @@ public class PortalConfig {
                     portal.transferRedstone(),
                     portal.filterMode().name(),
                     filterNames,
-                    portal.transferredItems()
+                    portal.transferredItems(),
+                    tagNames,
+                    portal.matchNbt(),
+                    portal.minTransferAmount(),
+                    portal.keepInSource(),
+                    extra,
+                    portal.routingMode().name(),
+                    portal.transferMinecarts(),
+                    portal.transferXpOrbs(),
+                    portal.channel()
             );
         }
 
@@ -157,6 +238,44 @@ public class PortalConfig {
                 }
             }
             return Set.copyOf(result);
+        }
+
+        public Set<String> toTagFilterSet() {
+            return tagFilters == null || tagFilters.isEmpty() ? Set.of() : Set.copyOf(tagFilters);
+        }
+
+        public boolean isMatchNbtOrDefault() {
+            return matchNbt != null && matchNbt;
+        }
+
+        public int minTransferAmountOrDefault() {
+            return minTransferAmount != null ? Math.max(1, minTransferAmount) : 1;
+        }
+
+        public int keepInSourceOrDefault() {
+            return keepInSource != null ? Math.max(0, keepInSource) : 0;
+        }
+
+        public List<PortalTarget> toExtraTargetsList() {
+            if (extraTargets == null || extraTargets.isEmpty()) {
+                return List.of();
+            }
+            return extraTargets.stream()
+                    .filter(t -> t != null && t.world() != null)
+                    .map(TargetEntry::toPortalTarget)
+                    .toList();
+        }
+
+        public RoutingMode routingModeOrDefault() {
+            return RoutingMode.fromString(routingMode);
+        }
+
+        public boolean isTransferMinecartsOrDefault() {
+            return transferMinecarts != null && transferMinecarts;
+        }
+
+        public boolean isTransferXpOrbsOrDefault() {
+            return transferXpOrbs != null && transferXpOrbs;
         }
     }
 }
