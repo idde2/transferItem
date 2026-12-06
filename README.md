@@ -8,12 +8,22 @@ Ein PaperMC-Plugin (Java 21, Paper API `1.21.11`) zum Übertragen von **Items** 
   - **Gedroppte Items**: Items auf dem Boden bei `pos1` werden automatisch nach `pos2` teleportiert (oder direkt in einen dort stehenden Container wie Truhe/Trichter/Fass gelegt).
   - **Container-zu-Container**: Steht an beiden Positionen ein Container, werden Items automatisch übertragen.
   - **Bidirektional**: Optional pro Portal aktivierbar (`pos1` ↔ `pos2`).
-- **Redstone-Signal-Transfer (`pos1` → `pos2`)**
-  - Überträgt Redstone-Signale von `pos1` nach `pos2` (unterstützt u. a. Redstone-Leitungen, Hebel, Knöpfe, Redstone-Lampen und Blöcke).
-- **On-Demand Chunk-Loading**
+- **1-zu-N Routing & Load-Balancing**:
+  - Ein Portal kann mehrere Zielpositionen besitzen (`pos2` + beliebige Extra-Ziele).
+  - Unterstützt **Single**, **Round-Robin** (gleichmäßige Verteilung) und **Priority / Overflow** (nächstes Ziel, wenn voll).
+  - Redstone-Signale an `pos1` werden automatisch an alle geladenen Ziele gleichzeitig übertragen.
+- **Redstone-Signal-Transfer (`pos1` → `pos2` / alle Ziele)**
+  - Überträgt Redstone-Signale von `pos1` nach `pos2` bzw. an alle konfigurierten Ziele (unterstützt u. a. Redstone-Leitungen, Hebel, Knöpfe, Redstone-Lampen und Blöcke).
+- **Entity-Transfer (Minecarts & XP-Orbs)**
+  - Optional pro Portal aktivierbar: teleportiert Minecarts und XP-Orbs von `pos1` nach `pos2` (mit Cooldown-Schutz).
+- **On-Demand Chunk-Loading & Smart-Sleeping**
   - Kommt ein Item an `pos1` an und der Ziel-Chunk bei `pos2` ist entladen, wird der Ziel-Chunk automatisch geladen und nach **16 Sekunden** ohne weiteren Transfer wieder entladen.
-- **Item-Filter (Whitelist / Blacklist)**
-  - Pro Portal können Materialien gefiltert werden – entweder per Command oder bequem über das **GUI-Filter-Inventar**.
+  - Inaktive Portale legen sich kurzzeitig schlafen (500 ms) und werden durch Item-/Container-Events sofort wieder geweckt.
+- **Erweiterte Item-Filter & Presets**
+  - Pro Portal können Materialien, **Minecraft-Tags** (z. B. `#minecraft:logs`), **NBT/Component-Matching**, **Mindestmengen** (`min`) und **Restmengen in der Quelle** (`keep`) konfiguriert werden.
+  - Filter lassen sich als **Presets** speichern und auf andere Portale anwenden.
+- **Portal-Gruppen / Kanäle**
+  - Portale können einem gemeinsamen Kanal (`channel`) zugeordnet werden.
 - **Wireframe-Vorschau**
   - Blendet Partikel-Boxen direkt an `pos1` und `pos2` ein, um Portal-Endpunkte schnell zu finden.
 - **Asynchrones Speichern**
@@ -37,8 +47,12 @@ Alle Funktionen sind über **`/portal`** (Aliase: `/pm`, `/portalmanager`) errei
 | `/portal modify <Name> setpos2 <X> <Y> <Z>` | Setzt `pos2` (auch in einer anderen Welt) |
 | `/portal modify <Name> bounds <X1> <Y1> <Z1> <X2> <Y2> <Z2>` | Setzt beide Positionen in der aktuellen Welt |
 | `/portal modify <Name> rename <NeuerName>` | Benennt ein Portal um |
-| `/portal modify <Name> toggle <enabled\|items\|redstone\|bidirectional>` | Schaltet Portal-Optionen um |
-| `/portal modify <Name> filter <add\|remove\|clear\|mode> [<Material\|whitelist\|blacklist>]` | Verwaltet den Item-Filter |
+| `/portal modify <Name> toggle <enabled\|items\|redstone\|bidirectional\|minecarts\|xporbs\|nbt>` | Schaltet Portal-Optionen um |
+| `/portal modify <Name> filter <add\|remove\|clear\|mode\|addtag\|removetag\|min\|keep> [...]` | Verwaltet Material-, Tag- und Mengen-Filter |
+| `/portal modify <Name> target <add <X> <Y> <Z>\|clear\|mode <single\|round_robin\|priority_overflow>>` | Verwaltet 1-zu-N Ziele & Routing-Modus |
+| `/portal modify <Name> channel <KanalName\|none>` | Ordnet das Portal einem Kanal zu |
+| `/portal preset <save\|apply\|list> [<Portal> <Preset>]` | Speichert oder lädt Filter-Presets |
+| `/portal monitor` | Zeigt Tick-Performance, schlafende Portale & Top-Portale |
 
 ---
 
