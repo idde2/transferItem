@@ -114,10 +114,10 @@ public class PortalMenuListener implements Listener {
 
     private void handleEditClick(Player player, String portalName, int slot) {
         switch (slot) {
-            case 27 -> toggleAndRefresh(player, portalName, portalService.toggleMinecarts(player.getUniqueId(), portalName));
-            case 28 -> toggleAndRefresh(player, portalName, portalService.toggleXpOrbs(player.getUniqueId(), portalName));
-            case 29 -> toggleAndRefresh(player, portalName, portalService.toggleMatchNbt(player.getUniqueId(), portalName));
-            case 30 -> portalService.getPortal(portalName).ifPresent(p -> {
+            case 36 -> toggleAndRefresh(player, portalName, portalService.toggleMinecarts(player.getUniqueId(), portalName));
+            case 37 -> toggleAndRefresh(player, portalName, portalService.toggleXpOrbs(player.getUniqueId(), portalName));
+            case 38 -> toggleAndRefresh(player, portalName, portalService.toggleMatchNbt(player.getUniqueId(), portalName));
+            case 39 -> portalService.getPortal(portalName).ifPresent(p -> {
                 int next = switch (p.minTransferAmount()) {
                     case 1 -> 8;
                     case 8 -> 16;
@@ -127,7 +127,7 @@ public class PortalMenuListener implements Listener {
                 };
                 toggleAndRefresh(player, portalName, portalService.setMinTransferAmount(player.getUniqueId(), portalName, next));
             });
-            case 31 -> portalService.getPortal(portalName).ifPresent(p -> {
+            case 40 -> portalService.getPortal(portalName).ifPresent(p -> {
                 int next = switch (p.keepInSource()) {
                     case 0 -> 1;
                     case 1 -> 8;
@@ -137,21 +137,8 @@ public class PortalMenuListener implements Listener {
                 };
                 toggleAndRefresh(player, portalName, portalService.setKeepInSource(player.getUniqueId(), portalName, next));
             });
-            case 36 -> portalService.getPortal(portalName).ifPresent(p -> {
-                var modes = de.eddi.transferItem.model.RoutingMode.values();
-                var next = modes[(p.routingMode().ordinal() + 1) % modes.length];
-                toggleAndRefresh(player, portalName, portalService.setRoutingMode(player.getUniqueId(), portalName, next));
-            });
-            case 37 -> {
-                org.bukkit.block.Block target = player.getTargetBlockExact(10);
-                if (target == null) {
-                    target = player.getLocation().getBlock();
-                }
-                var pos = new de.eddi.transferItem.model.BlockPos(target.getX(), target.getY(), target.getZ());
-                toggleAndRefresh(player, portalName, portalService.addExtraTarget(player.getUniqueId(), portalName, target.getWorld().getName(), pos, 1));
-            }
-            case 38 -> toggleAndRefresh(player, portalName, portalService.clearExtraTargets(player.getUniqueId(), portalName));
-            case 40 -> portalService.getPortal(portalName).ifPresent(p -> {
+            case 42 -> renderer.openPortalPresets(player, portalName);
+            case 43 -> portalService.getPortal(portalName).ifPresent(p -> {
                 if (p.gatePos() != null) {
                     toggleAndRefresh(player, portalName, portalService.clearGate(player.getUniqueId(), portalName));
                 } else {
@@ -163,12 +150,25 @@ public class PortalMenuListener implements Listener {
                     toggleAndRefresh(player, portalName, portalService.setGate(player.getUniqueId(), portalName, target.getWorld().getName(), pos));
                 }
             });
-            case 42 -> portalService.getPortal(portalName).ifPresent(p -> {
+            case 44 -> portalService.getPortal(portalName).ifPresent(p -> {
                 if (p.channel() != null) {
                     toggleAndRefresh(player, portalName, portalService.setChannel(player.getUniqueId(), portalName, null));
                 }
             });
-            case 44 -> renderer.openPortalPresets(player, portalName);
+            case 45 -> portalService.getPortal(portalName).ifPresent(p -> {
+                var modes = de.eddi.transferItem.model.RoutingMode.values();
+                var next = modes[(p.routingMode().ordinal() + 1) % modes.length];
+                toggleAndRefresh(player, portalName, portalService.setRoutingMode(player.getUniqueId(), portalName, next));
+            });
+            case 46 -> {
+                org.bukkit.block.Block target = player.getTargetBlockExact(10);
+                if (target == null) {
+                    target = player.getLocation().getBlock();
+                }
+                var pos = new de.eddi.transferItem.model.BlockPos(target.getX(), target.getY(), target.getZ());
+                toggleAndRefresh(player, portalName, portalService.addExtraTarget(player.getUniqueId(), portalName, target.getWorld().getName(), pos, 1));
+            }
+            case 47 -> toggleAndRefresh(player, portalName, portalService.clearExtraTargets(player.getUniqueId(), portalName));
             case PortalMenuRenderer.EDIT_BACK_SLOT -> renderer.openPortalDetail(player, portalName);
             case PortalMenuRenderer.EDIT_POS1_SLOT -> renderer.startInteractivePositionEdit(player, portalName, 1);
             case PortalMenuRenderer.EDIT_POS2_SLOT -> renderer.startInteractivePositionEdit(player, portalName, 2);

@@ -32,18 +32,18 @@ public class PortalMenuRenderer {
     public static final int DETAIL_EDIT_SLOT = 31;
     public static final int DETAIL_DELETE_SLOT = 33;
 
-    public static final int EDIT_BACK_SLOT = 8;
+    public static final int EDIT_BACK_SLOT = 0;
     public static final int EDIT_POS1_SLOT = 10;
-    public static final int EDIT_POS2_SLOT = 12;
-    public static final int EDIT_RENAME_SLOT = 14;
-    public static final int EDIT_DELETE_SLOT = 16;
-    public static final int EDIT_TOGGLE_ENABLED_SLOT = 19;
+    public static final int EDIT_POS2_SLOT = 11;
+    public static final int EDIT_RENAME_SLOT = 31;
+    public static final int EDIT_DELETE_SLOT = 53;
+    public static final int EDIT_TOGGLE_ENABLED_SLOT = 13;
     public static final int EDIT_TOGGLE_ITEMS_SLOT = 20;
-    public static final int EDIT_TOGGLE_REDSTONE_SLOT = 21;
-    public static final int EDIT_TOGGLE_BIDIRECTIONAL_SLOT = 22;
-    public static final int EDIT_TOGGLE_FILTER_MODE_SLOT = 23;
-    public static final int EDIT_PREVIEW_SLOT = 24;
-    public static final int EDIT_FILTER_ITEMS_SLOT = 25;
+    public static final int EDIT_TOGGLE_REDSTONE_SLOT = 29;
+    public static final int EDIT_TOGGLE_BIDIRECTIONAL_SLOT = 34;
+    public static final int EDIT_TOGGLE_FILTER_MODE_SLOT = 33;
+    public static final int EDIT_PREVIEW_SLOT = 50;
+    public static final int EDIT_FILTER_ITEMS_SLOT = 24;
 
     public static final int FILTER_BACK_SLOT = 0;
     public static final int FILTER_MODE_SLOT = 4;
@@ -250,79 +250,75 @@ public class PortalMenuRenderer {
                 text("Items per Klick hinzufügen/entfernen", NamedTextColor.GRAY)
         ));
 
-        inventory.setItem(27, createItem(
+        inventory.setItem(28, createItem(
                 Material.MINECART,
                 text("Minecart-Transfer: " + (portal.transferMinecarts() ? "AN" : "AUS"), portal.transferMinecarts() ? NamedTextColor.GREEN : NamedTextColor.RED),
                 text("Klicken zum Umschalten", NamedTextColor.GRAY)
         ));
 
-        inventory.setItem(28, createItem(
+        inventory.setItem(19, createItem(
                 Material.EXPERIENCE_BOTTLE,
                 text("XP-Orb-Transfer: " + (portal.transferXpOrbs() ? "AN" : "AUS"), portal.transferXpOrbs() ? NamedTextColor.GREEN : NamedTextColor.RED),
                 text("Klicken zum Umschalten", NamedTextColor.GRAY)
         ));
 
-        inventory.setItem(29, createItem(
+        inventory.setItem(16, createItem(
                 Material.NAME_TAG,
                 text("NBT-Matching: " + (portal.matchNbt() ? "AN" : "AUS"), portal.matchNbt() ? NamedTextColor.GREEN : NamedTextColor.RED),
                 text("Klicken zum Umschalten", NamedTextColor.GRAY)
         ));
 
-        inventory.setItem(30, createItem(
+        inventory.setItem(45, createItem(
                 Material.IRON_INGOT,
                 text("Mindestmenge (min): " + portal.minTransferAmount(), NamedTextColor.AQUA),
                 text("Klicken zum Wechseln (1 / 8 / 16 / 32 / 64)", NamedTextColor.GRAY)
         ));
 
-        inventory.setItem(31, createItem(
+        inventory.setItem(46, createItem(
                 Material.CHEST,
                 text("Restmenge (keep): " + portal.keepInSource(), NamedTextColor.GOLD),
                 text("Klicken zum Wechseln (0 / 1 / 8 / 16 / 32)", NamedTextColor.GRAY)
         ));
 
-        inventory.setItem(36, createItem(
+
+
+        inventory.setItem(25, createItem(
+                Material.BOOK,
+                text("Filter-Preset wählen", NamedTextColor.LIGHT_PURPLE),
+                text("Klicken um ein Preset anzuwenden", NamedTextColor.GRAY)
+        ));
+
+        inventory.setItem(15, createItem(
+                Material.REDSTONE_TORCH,
+                text("Redstone-Gate: " + (portal.gatePos() != null ? portal.gatePos().compact() : "Aus"), NamedTextColor.YELLOW),
+                text(portal.gatePos() != null ? "Klicken zum Entfernen" : "Klicken zum Setzen (Blickrichtung)", NamedTextColor.GRAY)
+        ));
+
+        inventory.setItem(8, createItem(
+                Material.ENDER_CHEST,
+                text("Kanal: " + (portal.channel() != null ? portal.channel() : "Keiner"), NamedTextColor.LIGHT_PURPLE),
+                text(portal.channel() != null ? "Klicken zum Entfernen" : "Per /portal modify channel setzen", NamedTextColor.GRAY)
+        ));
+
+
+        inventory.setItem(51, createItem(
                 Material.HOPPER,
                 text("Routing: " + portal.routingMode().name(), NamedTextColor.AQUA),
                 text("Extra-Ziele: " + portal.extraTargets().size(), NamedTextColor.GRAY),
                 text("Klicken zum Wechseln", NamedTextColor.DARK_GRAY)
         ));
 
-        inventory.setItem(37, createItem(
+        inventory.setItem(48, createItem(
                 Material.ENDER_EYE,
                 text("Extra-Ziel hinzufügen", NamedTextColor.GREEN),
                 text("Setzt Ziel auf Block in Blickrichtung", NamedTextColor.GRAY)
         ));
 
-        inventory.setItem(38, createItem(
+        inventory.setItem(49, createItem(
                 Material.LAVA_BUCKET,
                 text("Extra-Ziele leeren (" + portal.extraTargets().size() + ")", NamedTextColor.RED),
                 text("Klicken um alle Extra-Ziele zu entfernen", NamedTextColor.GRAY)
         ));
-
-        inventory.setItem(40, createItem(
-                Material.REDSTONE_TORCH,
-                text("Redstone-Gate: " + (portal.gatePos() != null ? portal.gatePos().compact() : "Aus"), NamedTextColor.YELLOW),
-                text(portal.gatePos() != null ? "Klicken zum Entfernen" : "Klicken zum Setzen (Blickrichtung)", NamedTextColor.GRAY)
-        ));
-
-        inventory.setItem(42, createItem(
-                Material.ENDER_CHEST,
-                text("Kanal: " + (portal.channel() != null ? portal.channel() : "Keiner"), NamedTextColor.LIGHT_PURPLE),
-                text(portal.channel() != null ? "Klicken zum Entfernen" : "Per /portal modify channel setzen", NamedTextColor.GRAY)
-        ));
-
-        inventory.setItem(44, createItem(
-                Material.BOOK,
-                text("Filter-Preset wählen", NamedTextColor.LIGHT_PURPLE),
-                text("Klicken um ein Preset anzuwenden", NamedTextColor.GRAY)
-        ));
-
-        ItemStack filler = createItem(Material.GRAY_STAINED_GLASS_PANE, text(" ", NamedTextColor.DARK_GRAY));
-        for (int i = 0; i < inventory.getSize(); i++) {
-            if (inventory.getItem(i) == null) {
-                inventory.setItem(i, filler);
-            }
-        }
 
         player.openInventory(inventory);
     }
