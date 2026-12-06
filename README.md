@@ -10,10 +10,14 @@ Ein PaperMC-Plugin (Java 21, Paper API `1.21.11`) zum Übertragen von **Items** 
   - **Bidirektional**: Optional pro Portal aktivierbar (`pos1` ↔ `pos2`).
 - **1-zu-N Routing & Load-Balancing**:
   - Ein Portal kann mehrere Zielpositionen besitzen (`pos2` + beliebige Extra-Ziele).
-  - Unterstützt **Single**, **Round-Robin** (gleichmäßige Verteilung) und **Priority / Overflow** (nächstes Ziel, wenn voll).
+  - Unterstützt **Single**, **Round-Robin**, **Weighted Round-Robin** (gewichtete Verteilung) und **Priority / Overflow** (nächstes Ziel, wenn voll).
+  - Gedroppte Item-Stacks werden bei Round-Robin automatisch auf alle Ziele verteilt.
   - Redstone-Signale an `pos1` werden automatisch an alle geladenen Ziele gleichzeitig übertragen.
 - **Redstone-Signal-Transfer (`pos1` → `pos2` / alle Ziele)**
-  - Überträgt Redstone-Signale von `pos1` nach `pos2` bzw. an alle konfigurierten Ziele (unterstützt u. a. Redstone-Leitungen, Hebel, Knöpfe, Redstone-Lampen und Blöcke).
+  - Überträgt exakte analoge Redstone-Signalstärken (**0–15**) von `pos1` nach `pos2` bzw. an alle konfigurierten Ziele (unterstützt u. a. Redstone-Leitungen, Hebel, Knöpfe, Redstone-Lampen und Blöcke).
+  - Virtuell platzierte Redstone-Blöcke sind gegen Abbau geschützt.
+- **Bedingte Portale (Redstone-Gate)**
+  - Ein optionaler Steuerblock (`gate`) steuert per Redstone-Signal, ob das Portal aktiv oder pausiert ist (wird bei der Wireframe-Vorschau rot markiert).
 - **Entity-Transfer (Minecarts & XP-Orbs)**
   - Optional pro Portal aktivierbar: teleportiert Minecarts und XP-Orbs von `pos1` nach `pos2` (mit Cooldown-Schutz).
 - **On-Demand Chunk-Loading & Smart-Sleeping**
@@ -21,7 +25,7 @@ Ein PaperMC-Plugin (Java 21, Paper API `1.21.11`) zum Übertragen von **Items** 
   - Inaktive Portale legen sich kurzzeitig schlafen (500 ms) und werden durch Item-/Container-Events sofort wieder geweckt.
 - **Erweiterte Item-Filter & Presets**
   - Pro Portal können Materialien, **Minecraft-Tags** (z. B. `#minecraft:logs`), **NBT/Component-Matching**, **Mindestmengen** (`min`) und **Restmengen in der Quelle** (`keep`) konfiguriert werden.
-  - Filter lassen sich als **Presets** speichern und auf andere Portale anwenden.
+  - Filter lassen sich als **Presets** speichern, **importieren/exportieren** und auf andere Portale anwenden (8 Standard-Presets inklusive).
 - **Portal-Gruppen / Kanäle**
   - Portale können einem gemeinsamen Kanal (`channel`) zugeordnet werden.
 - **Wireframe-Vorschau**
@@ -49,10 +53,13 @@ Alle Funktionen sind über **`/portal`** (Aliase: `/pm`, `/portalmanager`) errei
 | `/portal modify <Name> rename <NeuerName>` | Benennt ein Portal um |
 | `/portal modify <Name> toggle <enabled\|items\|redstone\|bidirectional\|minecarts\|xporbs\|nbt>` | Schaltet Portal-Optionen um |
 | `/portal modify <Name> filter <add\|remove\|clear\|mode\|addtag\|removetag\|min\|keep> [...]` | Verwaltet Material-, Tag- und Mengen-Filter |
-| `/portal modify <Name> target <add <X> <Y> <Z>\|clear\|mode <single\|round_robin\|priority_overflow>>` | Verwaltet 1-zu-N Ziele & Routing-Modus |
+| `/portal modify <Name> target <add <X> <Y> <Z> [Gewicht]\|remove <Index>\|list\|clear\|mode <single\|round_robin\|weighted_round_robin\|priority_overflow>>` | Verwaltet 1-zu-N Ziele & Routing-Modus |
+| `/portal modify <Name> gate <X> <Y> <Z>\|clear` | Setzt oder entfernt das Redstone-Gate |
 | `/portal modify <Name> channel <KanalName\|none>` | Ordnet das Portal einem Kanal zu |
-| `/portal preset <save\|apply\|list> [<Portal> <Preset>]` | Speichert oder lädt Filter-Presets |
+| `/portal channel <KanalName>` | Listet alle Portale eines Kanals auf |
+| `/portal preset <save\|apply\|list\|export\|import> [...]` | Verwaltet, exportiert & importiert Filter-Presets |
 | `/portal monitor` | Zeigt Tick-Performance, schlafende Portale & Top-Portale |
+| `/portal reload` | Lädt `data.json` und alle Portale live neu |
 
 ---
 
