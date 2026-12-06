@@ -1,0 +1,9 @@
+name: transferItem
+version: '1.0'
+main: de.eddi.transferItem.TransferItem
+api-version: '1.21'
+commands:
+  portal:
+    description: Portal Manager - Verwalte deine Portale
+    usage: /portal [gui|create|list|info|preview|delete|modify] <args...>
+    aliases: [portalmanager, pm]

@@ -1,0 +1,363 @@
+package de.eddi.transferItem.gui;
+
+import de.eddi.transferItem.model.Portal;
+import de.eddi.transferItem.service.PortalService;
+import de.eddi.transferItem.service.PortalSetupService;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.event.ClickEvent;
+import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.format.TextDecoration;
+import org.bukkit.Bukkit;
+import org.bukkit.Material;
+import org.bukkit.Sound;
+import org.bukkit.entity.Player;
+import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.ItemMeta;
+
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * Builds and opens inventory-based portal management screens.
+ */
+public class PortalMenuRenderer {
+
+    public static final int LIST_BACK_SLOT = 0;
+    public static final int LIST_STATS_SLOT = 8;
+
+    public static final int DETAIL_BACK_SLOT = 0;
+    public static final int DETAIL_INFO_SLOT = 13;
+    public static final int DETAIL_PREVIEW_SLOT = 29;
+    public static final int DETAIL_EDIT_SLOT = 31;
+    public static final int DETAIL_DELETE_SLOT = 33;
+
+    public static final int EDIT_BACK_SLOT = 8;
+    public static final int EDIT_POS1_SLOT = 10;
+    public static final int EDIT_POS2_SLOT = 12;
+    public static final int EDIT_RENAME_SLOT = 14;
+    public static final int EDIT_DELETE_SLOT = 16;
+    public static final int EDIT_TOGGLE_ENABLED_SLOT = 19;
+    public static final int EDIT_TOGGLE_ITEMS_SLOT = 20;
+    public static final int EDIT_TOGGLE_REDSTONE_SLOT = 21;
+    public static final int EDIT_TOGGLE_BIDIRECTIONAL_SLOT = 22;
+    public static final int EDIT_TOGGLE_FILTER_MODE_SLOT = 23;
+    public static final int EDIT_PREVIEW_SLOT = 24;
+    public static final int EDIT_FILTER_ITEMS_SLOT = 25;
+
+    public static final int FILTER_BACK_SLOT = 0;
+    public static final int FILTER_MODE_SLOT = 4;
+    public static final int FILTER_CLEAR_SLOT = 8;
+    public static final int FILTER_ITEMS_START_SLOT = 9;
+
+    private static final int[] LIST_PORTAL_SLOTS = {
+            10, 11, 12, 13, 14, 15, 16,
+            19, 20, 21, 22, 23, 24, 25,
+            28, 29, 30, 31, 32, 33, 34,
+            37, 38, 39, 40, 41, 42, 43
+    };
+
+    private final PortalService portalService;
+    private final PortalSetupService setupService;
+
+    public PortalMenuRenderer(PortalService portalService, PortalSetupService setupService) {
+        this.portalService = portalService;
+        this.setupService = setupService;
+    }
+
+    public void openPortalList(Player player) {
+        PortalMenuHolder holder = PortalMenuHolder.listMenu();
+        Inventory inventory = Bukkit.createInventory(holder, 54, text("Portal Manager", NamedTextColor.GOLD));
+        holder.setInventory(inventory);
+
+        inventory.setItem(LIST_BACK_SLOT, createItem(
+                Material.BARRIER,
+                text("Schließen", NamedTextColor.RED),
+                text("Menü schließen", NamedTextColor.GRAY)
+        ));
+
+        List<Portal> playerPortals = portalService.getPlayerPortals(player.getUniqueId());
+        inventory.setItem(LIST_STATS_SLOT, createItem(
+                Material.PAPER,
+                text("Statistiken", NamedTextColor.YELLOW),
+                text("Deine Portale: " + playerPortals.size(), NamedTextColor.GRAY),
+                text("Gesamt auf Server: " + portalService.getTotalPortalCount(), NamedTextColor.DARK_GRAY)
+        ));
+
+        if (playerPortals.isEmpty()) {
+            inventory.setItem(22, createItem(
+                    Material.GRAY_STAINED_GLASS_PANE,
+                    text("Keine Portale", NamedTextColor.GRAY),
+                    text("Erstelle ein Portal mit /createportal", NamedTextColor.RED)
+            ));
+        } else {
+            int limit = Math.min(playerPortals.size(), LIST_PORTAL_SLOTS.length);
+            for (int i = 0; i < limit; i++) {
+                Portal portal = playerPortals.get(i);
+                int slot = LIST_PORTAL_SLOTS[i];
+                inventory.setItem(slot, createPortalListItem(portal));
+                holder.bindPortalSlot(slot, portal.name());
+            }
+        }
+
+        player.openInventory(inventory);
+    }
+
+    public void openPortalDetail(Player player, String portalName) {
+        Optional<Portal> portalOpt = portalService.getPortal(portalName);
+        if (portalOpt.isEmpty() || !portalOpt.get().isOwnedBy(player.getUniqueId())) {
+            player.sendMessage(text("Portal '" + portalName + "' wurde nicht gefunden oder gehört dir nicht.", NamedTextColor.RED));
+            openPortalList(player);
+            return;
+        }
+
+        Portal portal = portalOpt.get();
+        PortalMenuHolder holder = PortalMenuHolder.detailMenu(portal.name());
+        Inventory inventory = Bukkit.createInventory(holder, 45, text("Portal: " + portal.name(), NamedTextColor.GOLD));
+        holder.setInventory(inventory);
+
+        inventory.setItem(DETAIL_BACK_SLOT, createItem(
+                Material.BARRIER,
+                text("← Zurück", NamedTextColor.GRAY),
+                text("Zur Portal-Übersicht", NamedTextColor.DARK_GRAY)
+        ));
+
+        inventory.setItem(DETAIL_INFO_SLOT, createPortalDetailItem(portal));
+
+        inventory.setItem(DETAIL_PREVIEW_SLOT, createItem(
+                Material.ENDER_EYE,
+                text("Wireframe anzeigen", NamedTextColor.AQUA),
+                text("Blendet die Portal-Grenzen kurz ein", NamedTextColor.GRAY)
+        ));
+
+        inventory.setItem(DETAIL_EDIT_SLOT, createItem(
+                Material.ANVIL,
+                text("Bearbeiten", NamedTextColor.YELLOW),
+                text("Positionen oder Name ändern", NamedTextColor.GRAY)
+        ));
+
+        inventory.setItem(DETAIL_DELETE_SLOT, createItem(
+                Material.TNT,
+                text("Löschen", NamedTextColor.RED),
+                text("Portal permanent entfernen", NamedTextColor.DARK_GRAY)
+        ));
+
+        player.openInventory(inventory);
+    }
+
+    public void openPortalEdit(Player player, String portalName) {
+        Optional<Portal> portalOpt = portalService.getPortal(portalName);
+        if (portalOpt.isEmpty() || !portalOpt.get().isOwnedBy(player.getUniqueId())) {
+            player.sendMessage(text("Portal '" + portalName + "' wurde nicht gefunden oder gehört dir nicht.", NamedTextColor.RED));
+            openPortalList(player);
+            return;
+        }
+
+        Portal portal = portalOpt.get();
+        PortalMenuHolder holder = PortalMenuHolder.editMenu(portal.name());
+        Inventory inventory = Bukkit.createInventory(holder, 27, text("Edit: " + portal.name(), NamedTextColor.GOLD));
+        holder.setInventory(inventory);
+
+        inventory.setItem(EDIT_BACK_SLOT, createItem(
+                Material.BARRIER,
+                text("← Zurück", NamedTextColor.GRAY),
+                text("Zurück zu den Portal-Details", NamedTextColor.DARK_GRAY)
+        ));
+
+        inventory.setItem(EDIT_POS1_SLOT, createItem(
+                Material.ENDER_PEARL,
+                text("Pos1 ändern", NamedTextColor.YELLOW),
+                text("Aktuell: " + portal.pos1().compact(), NamedTextColor.GRAY),
+                text("Klicke, dann wähle einen Block in der Welt", NamedTextColor.AQUA)
+        ));
+
+        inventory.setItem(EDIT_POS2_SLOT, createItem(
+                Material.ENDER_EYE,
+                text("Pos2 ändern", NamedTextColor.AQUA),
+                text("Aktuell: " + portal.pos2().compact(), NamedTextColor.GRAY),
+                text("Klicke, dann wähle einen Block in der Welt", NamedTextColor.AQUA)
+        ));
+
+        inventory.setItem(EDIT_RENAME_SLOT, createItem(
+                Material.NAME_TAG,
+                text("Umbenennen", NamedTextColor.WHITE),
+                text("Sendet den Rename-Befehl in den Chat", NamedTextColor.GRAY)
+        ));
+
+        inventory.setItem(EDIT_DELETE_SLOT, createItem(
+                Material.TNT,
+                text("Löschen", NamedTextColor.RED),
+                text("Portal permanent entfernen", NamedTextColor.DARK_GRAY)
+        ));
+
+        inventory.setItem(EDIT_TOGGLE_ENABLED_SLOT, createItem(
+                portal.enabled() ? Material.LIME_DYE : Material.GRAY_DYE,
+                text("Status: " + (portal.enabled() ? "Aktiv" : "Pausiert"), portal.enabled() ? NamedTextColor.GREEN : NamedTextColor.GRAY),
+                text("Klicken zum Umschalten", NamedTextColor.DARK_GRAY)
+        ));
+
+        inventory.setItem(EDIT_TOGGLE_ITEMS_SLOT, createItem(
+                portal.transferItems() ? Material.CHEST : Material.BARRIER,
+                text("Item-Transfer: " + (portal.transferItems() ? "An" : "Aus"), portal.transferItems() ? NamedTextColor.AQUA : NamedTextColor.RED),
+                text("Klicken zum Umschalten", NamedTextColor.DARK_GRAY)
+        ));
+
+        inventory.setItem(EDIT_TOGGLE_REDSTONE_SLOT, createItem(
+                Material.REDSTONE,
+                text("Redstone-Transfer: " + (portal.transferRedstone() ? "An" : "Aus"), portal.transferRedstone() ? NamedTextColor.RED : NamedTextColor.GRAY),
+                text("Klicken zum Umschalten", NamedTextColor.DARK_GRAY)
+        ));
+
+        inventory.setItem(EDIT_TOGGLE_BIDIRECTIONAL_SLOT, createItem(
+                Material.COMPASS,
+                text("Bidirektional: " + (portal.bidirectional() ? "An" : "Aus"), portal.bidirectional() ? NamedTextColor.YELLOW : NamedTextColor.GRAY),
+                text("Items auch von Pos2 nach Pos1", NamedTextColor.DARK_GRAY)
+        ));
+
+        inventory.setItem(EDIT_TOGGLE_FILTER_MODE_SLOT, createItem(
+                Material.HOPPER,
+                text("Filter-Modus: " + portal.filterMode().name(), NamedTextColor.LIGHT_PURPLE),
+                text("Gefilterte Items: " + portal.itemFilter().size(), NamedTextColor.GRAY),
+                text("Klicken zum Umschalten", NamedTextColor.DARK_GRAY)
+        ));
+
+        inventory.setItem(EDIT_PREVIEW_SLOT, createItem(
+                Material.SPYGLASS,
+                text("Wireframe anzeigen", NamedTextColor.AQUA),
+                text("Zeigt Pos1-Block / Portal-Grenzen", NamedTextColor.GRAY)
+        ));
+
+        inventory.setItem(EDIT_FILTER_ITEMS_SLOT, createItem(
+                Material.CHEST_MINECART,
+                text("Item-Filter bearbeiten", NamedTextColor.GOLD),
+                text("Items per Klick hinzufügen/entfernen", NamedTextColor.GRAY)
+        ));
+
+        player.openInventory(inventory);
+    }
+
+    public void openPortalFilter(Player player, String portalName) {
+        Optional<Portal> portalOpt = portalService.getPortal(portalName);
+        if (portalOpt.isEmpty() || !portalOpt.get().isOwnedBy(player.getUniqueId())) {
+            player.sendMessage(text("Portal '" + portalName + "' wurde nicht gefunden oder gehört dir nicht.", NamedTextColor.RED));
+            openPortalList(player);
+            return;
+        }
+
+        Portal portal = portalOpt.get();
+        PortalMenuHolder holder = PortalMenuHolder.filterMenu(portal.name());
+        Inventory inventory = Bukkit.createInventory(holder, 54, text("Filter: " + portal.name(), NamedTextColor.GOLD));
+        holder.setInventory(inventory);
+
+        ItemStack filler = createItem(Material.GRAY_STAINED_GLASS_PANE, text(" ", NamedTextColor.DARK_GRAY));
+        for (int i = 0; i < FILTER_ITEMS_START_SLOT; i++) {
+            inventory.setItem(i, filler);
+        }
+
+        inventory.setItem(FILTER_BACK_SLOT, createItem(
+                Material.BARRIER,
+                text("← Zurück", NamedTextColor.GRAY),
+                text("Zurück zum Edit-Menü", NamedTextColor.DARK_GRAY)
+        ));
+
+        inventory.setItem(FILTER_MODE_SLOT, createItem(
+                Material.HOPPER,
+                text("Modus: " + portal.filterMode().name(), NamedTextColor.LIGHT_PURPLE),
+                text("Klicken zum Umschalten", NamedTextColor.GRAY),
+                text("Klicke unten auf Items zum Hinzufügen", NamedTextColor.DARK_GRAY)
+        ));
+
+        inventory.setItem(FILTER_CLEAR_SLOT, createItem(
+                Material.TNT,
+                text("Filter leeren", NamedTextColor.RED),
+                text("Entfernt alle Filter-Items", NamedTextColor.DARK_GRAY)
+        ));
+
+        List<Material> sorted = portal.itemFilter().stream()
+                .sorted((a, b) -> a.name().compareToIgnoreCase(b.name()))
+                .toList();
+
+        int slot = FILTER_ITEMS_START_SLOT;
+        for (Material mat : sorted) {
+            if (slot >= 54) {
+                break;
+            }
+            inventory.setItem(slot++, createItem(
+                    mat,
+                    text(mat.name(), NamedTextColor.AQUA),
+                    text("Klicken zum Entfernen", NamedTextColor.RED)
+            ));
+        }
+
+        player.openInventory(inventory);
+    }
+
+    public void startInteractivePositionEdit(Player player, String portalName, int positionIndex) {
+        if (!portalService.isOwner(player.getUniqueId(), portalName)) {
+            player.sendMessage(text("Du hast keinen Zugriff auf dieses Portal!", NamedTextColor.RED));
+            player.closeInventory();
+            return;
+        }
+
+        setupService.startSession(player.getUniqueId(), portalName, positionIndex);
+        player.closeInventory();
+        player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_PLING, 1.0f, 1.0f);
+
+        NamedTextColor color = positionIndex == 1 ? NamedTextColor.YELLOW : NamedTextColor.AQUA;
+        player.sendMessage(text("--- Pos" + positionIndex + " setzen (" + portalName + ") ---", color));
+        player.sendMessage(text("Klicke auf einen Block in der Welt, um Pos" + positionIndex + " zu setzen.", NamedTextColor.GRAY));
+    }
+
+    public void promptRenameInChat(Player player, String portalName) {
+        player.closeInventory();
+        String suggested = "/portal modify " + portalName + " rename ";
+        Component message = text("Klicke hier zum Umbenennen von '" + portalName + "': ", NamedTextColor.YELLOW)
+                .append(text(suggested + "<NeuerName>", NamedTextColor.AQUA)
+                        .decorate(TextDecoration.UNDERLINED)
+                        .clickEvent(ClickEvent.suggestCommand(suggested)));
+        player.sendMessage(message);
+    }
+
+    private ItemStack createPortalListItem(Portal portal) {
+        Material type = portal.isSingleBlock() ? Material.ENDER_PEARL : Material.OBSIDIAN;
+        return createItem(
+                type,
+                text(portal.name(), NamedTextColor.AQUA),
+                text("Welt: " + (portal.isCrossWorld() ? portal.world1() + " → " + portal.world2() : portal.world1()), NamedTextColor.GRAY),
+                text("Pos1: " + portal.pos1().formatted(), NamedTextColor.YELLOW),
+                text("Pos2: " + portal.pos2().formatted(), NamedTextColor.YELLOW),
+                text("Klicken für Details", NamedTextColor.DARK_GRAY)
+        );
+    }
+
+    private ItemStack createPortalDetailItem(Portal portal) {
+        Material type = portal.isSingleBlock() ? Material.ENDER_PEARL : Material.OBSIDIAN;
+        return createItem(
+                type,
+                text(portal.name(), NamedTextColor.GOLD),
+                text("Welt: " + (portal.isCrossWorld() ? portal.world1() + " → " + portal.world2() : portal.world1()), NamedTextColor.YELLOW),
+                text("Pos1: " + portal.pos1().compact(), NamedTextColor.RED),
+                text("Pos2: " + portal.pos2().compact(), NamedTextColor.LIGHT_PURPLE),
+                text("Übertragene Items: " + portal.transferredItems(), NamedTextColor.GREEN),
+                text("Filter: " + portal.filterMode().name() + " (" + portal.itemFilter().size() + ")", NamedTextColor.GRAY)
+        );
+    }
+
+    private ItemStack createItem(Material material, Component displayName, Component... loreLines) {
+        ItemStack item = new ItemStack(material);
+        ItemMeta meta = item.getItemMeta();
+        if (meta != null) {
+            meta.displayName(displayName);
+            if (loreLines.length > 0) {
+                meta.lore(List.of(loreLines));
+            }
+            item.setItemMeta(meta);
+        }
+        return item;
+    }
+
+    private static Component text(String content, NamedTextColor color) {
+        return Component.text(content, color).decoration(TextDecoration.ITALIC, false);
+    }
+}
+
