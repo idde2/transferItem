@@ -69,3 +69,5 @@ mvn clean package
 
 Die fertige `.jar`-Datei liegt anschließend im Ordner `target/`.
 
+
+(readme.md mit Ki erstellt)
