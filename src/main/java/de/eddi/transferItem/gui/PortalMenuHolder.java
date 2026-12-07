@@ -24,6 +24,7 @@ public class PortalMenuHolder implements InventoryHolder {
     private final MenuType menuType;
     private final String portalName;
     private final Map<Integer, String> slotToPortal = new HashMap<>();
+    private final Map<Integer, String> slotToNbtFilter = new HashMap<>();
     private Inventory inventory;
 
     public PortalMenuHolder(MenuType menuType, String portalName) {
@@ -74,6 +75,14 @@ public class PortalMenuHolder implements InventoryHolder {
 
     public Optional<String> getPortalAtSlot(int slot) {
         return Optional.ofNullable(slotToPortal.get(slot));
+    }
+
+    public void bindNbtFilterSlot(int slot, String encodedNbt) {
+        slotToNbtFilter.put(slot, encodedNbt);
+    }
+
+    public Optional<String> getNbtFilterAtSlot(int slot) {
+        return Optional.ofNullable(slotToNbtFilter.get(slot));
     }
 }
 

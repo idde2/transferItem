@@ -13,6 +13,7 @@ public record FilterPreset(
         FilterMode filterMode,
         Set<Material> itemFilter,
         Set<String> tagFilters,
+        Set<String> nbtFilters,
         boolean matchNbt
 ) {
     public FilterPreset {
@@ -20,6 +21,17 @@ public record FilterPreset(
         filterMode = filterMode == null ? FilterMode.WHITELIST : filterMode;
         itemFilter = itemFilter == null ? Set.of() : Set.copyOf(itemFilter);
         tagFilters = tagFilters == null ? Set.of() : Set.copyOf(tagFilters);
+        nbtFilters = nbtFilters == null ? Set.of() : Set.copyOf(nbtFilters);
+    }
+
+    public FilterPreset(
+            String name,
+            FilterMode filterMode,
+            Set<Material> itemFilter,
+            Set<String> tagFilters,
+            boolean matchNbt
+    ) {
+        this(name, filterMode, itemFilter, tagFilters, Set.of(), matchNbt);
     }
 }
 

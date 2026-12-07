@@ -92,8 +92,13 @@ public class PortalConfig {
             String filterMode,
             List<String> itemFilter,
             List<String> tagFilters,
-            Boolean matchNbt
+            Boolean matchNbt,
+            List<String> nbtFilters
     ) {
+        public FilterPresetEntry(String filterMode, List<String> itemFilter, List<String> tagFilters, Boolean matchNbt) {
+            this(filterMode, itemFilter, tagFilters, matchNbt, List.of());
+        }
+
         public FilterPreset toFilterPreset(String name) {
             FilterMode mode = FilterMode.WHITELIST;
             if (filterMode != null) {
@@ -110,7 +115,8 @@ public class PortalConfig {
                 }
             }
             Set<String> tags = tagFilters != null ? Set.copyOf(tagFilters) : Set.of();
-            return new FilterPreset(name, mode, mats, tags, matchNbt != null && matchNbt);
+            Set<String> nbt = nbtFilters != null ? Set.copyOf(nbtFilters) : Set.of();
+            return new FilterPreset(name, mode, mats, tags, nbt, matchNbt != null && matchNbt);
         }
 
         public static FilterPresetEntry fromFilterPreset(FilterPreset preset) {
@@ -118,7 +124,8 @@ public class PortalConfig {
                     preset.filterMode().name(),
                     preset.itemFilter().stream().map(Material::name).sorted().toList(),
                     preset.tagFilters().stream().sorted().toList(),
-                    preset.matchNbt()
+                    preset.matchNbt(),
+                    preset.nbtFilters().stream().sorted().toList()
             );
         }
     }
@@ -145,7 +152,8 @@ public class PortalConfig {
             Boolean transferXpOrbs,
             String channel,
             String gateWorld,
-            Integer gateX, Integer gateY, Integer gateZ
+            Integer gateX, Integer gateY, Integer gateZ,
+            List<String> nbtFilters
     ) {
         public static PortalEntry fromPortal(Portal portal) {
             List<String> filterNames = portal.itemFilter().stream()
@@ -157,6 +165,9 @@ public class PortalConfig {
                     .toList();
             List<TargetEntry> extra = portal.extraTargets().stream()
                     .map(TargetEntry::fromPortalTarget)
+                    .toList();
+            List<String> nbtNames = portal.nbtFilters().stream()
+                    .sorted()
                     .toList();
             return new PortalEntry(
                     portal.world1(),
@@ -182,7 +193,8 @@ public class PortalConfig {
                     portal.gateWorld(),
                     portal.gatePos() != null ? portal.gatePos().x() : null,
                     portal.gatePos() != null ? portal.gatePos().y() : null,
-                    portal.gatePos() != null ? portal.gatePos().z() : null
+                    portal.gatePos() != null ? portal.gatePos().z() : null,
+                    nbtNames
             );
         }
 
@@ -289,6 +301,10 @@ public class PortalConfig {
                 return null;
             }
             return new BlockPos(gateX, gateY, gateZ);
+        }
+
+        public Set<String> toNbtFilterSet() {
+            return nbtFilters == null || nbtFilters.isEmpty() ? Set.of() : Set.copyOf(nbtFilters);
         }
     }
 }

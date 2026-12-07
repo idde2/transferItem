@@ -90,9 +90,10 @@ public class PortalSetupListener implements Listener {
 
     private void applySelectedPosition(Player player, PortalSetupService.SetupSession session, BlockPos pos) {
         String worldName = player.getWorld().getName();
+        boolean isAdmin = PortalMenuRenderer.isAdmin(player);
         PortalActionResult result = session.positionIndex() == 1
-                ? portalService.updatePos1(player.getUniqueId(), session.portalName(), worldName, pos)
-                : portalService.updatePos2(player.getUniqueId(), session.portalName(), worldName, pos);
+                ? portalService.updatePos1(player.getUniqueId(), isAdmin, session.portalName(), worldName, pos)
+                : portalService.updatePos2(player.getUniqueId(), isAdmin, session.portalName(), worldName, pos);
 
         CommandMessages.sendResult(player, result);
         if (result.success()) {

@@ -15,6 +15,7 @@ import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
@@ -23,8 +24,11 @@ import java.util.Optional;
  */
 public class PortalMenuRenderer {
 
+    public static final String ADMIN_PERMISSION = "pm.admin";
+
     public static final int LIST_BACK_SLOT = 0;
     public static final int LIST_STATS_SLOT = 8;
+    public static final int LIST_FILTER_SLOT = 49;
 
     public static final int DETAIL_BACK_SLOT = 0;
     public static final int DETAIL_INFO_SLOT = 13;
@@ -33,22 +37,38 @@ public class PortalMenuRenderer {
     public static final int DETAIL_DELETE_SLOT = 33;
 
     public static final int EDIT_BACK_SLOT = 0;
+    public static final int EDIT_RENAME_SLOT = 31;
+    public static final int EDIT_CHANNEL_SLOT = 42;
+    public static final int EDIT_TOGGLE_MINECARTS_SLOT = 27;
+    public static final int EDIT_TOGGLE_XPORBS_SLOT = 28;
+    public static final int EDIT_DELETE_SLOT = 53;
+
     public static final int EDIT_POS1_SLOT = 10;
     public static final int EDIT_POS2_SLOT = 11;
-    public static final int EDIT_RENAME_SLOT = 31;
-    public static final int EDIT_DELETE_SLOT = 53;
+    public static final int EDIT_GATE_SLOT = 40;
+    public static final int EDIT_PREVIEW_SLOT = 50;
     public static final int EDIT_TOGGLE_ENABLED_SLOT = 13;
     public static final int EDIT_TOGGLE_ITEMS_SLOT = 20;
     public static final int EDIT_TOGGLE_REDSTONE_SLOT = 29;
     public static final int EDIT_TOGGLE_BIDIRECTIONAL_SLOT = 34;
-    public static final int EDIT_TOGGLE_FILTER_MODE_SLOT = 33;
-    public static final int EDIT_PREVIEW_SLOT = 50;
-    public static final int EDIT_FILTER_ITEMS_SLOT = 24;
+
+    public static final int EDIT_FILTER_ITEMS_SLOT = 36;
+    public static final int EDIT_TOGGLE_FILTER_MODE_SLOT = 37;
+    public static final int EDIT_PRESETS_SLOT = 38;
+    public static final int EDIT_TOGGLE_NBT_SLOT = 29;
+    public static final int EDIT_MIN_AMOUNT_SLOT = 30;
+    public static final int EDIT_KEEP_AMOUNT_SLOT = 31;
+
+    public static final int EDIT_ROUTING_MODE_SLOT = 36;
+    public static final int EDIT_ADD_TARGET_SLOT = 37;
+    public static final int EDIT_CLEAR_TARGETS_SLOT = 38;
 
     public static final int FILTER_BACK_SLOT = 0;
     public static final int FILTER_MODE_SLOT = 4;
     public static final int FILTER_CLEAR_SLOT = 8;
     public static final int FILTER_ITEMS_START_SLOT = 9;
+
+    public static final int PRESETS_BACK_SLOT = 22;
 
     private static final int[] LIST_PORTAL_SLOTS = {
             10, 11, 12, 13, 14, 15, 16,
@@ -78,7 +98,7 @@ public class PortalMenuRenderer {
         String effectiveFilter = ("SERVER".equals(filter) && !isAdmin) ? "ALL" : filter;
 
         PortalMenuHolder holder = PortalMenuHolder.listMenu();
-        Inventory inventory = Bukkit.createInventory(holder, 54, text("Portal Manager [" + filter + "]", NamedTextColor.GOLD));
+        Inventory inventory = Bukkit.createInventory(holder, 54, text("Portal Manager [" + effectiveFilter + "]", NamedTextColor.GOLD));
         holder.setInventory(inventory);
 
         inventory.setItem(LIST_BACK_SLOT, createItem(
@@ -88,7 +108,7 @@ public class PortalMenuRenderer {
         ));
 
         List<Portal> allPlayerPortals = portalService.getPlayerPortals(player.getUniqueId());
-        List<Portal> playerPortals = switch (filter) {
+        List<Portal> playerPortals = switch (effectiveFilter) {
             case "ACTIVE" -> allPlayerPortals.stream().filter(Portal::enabled).toList();
             case "PAUSED" -> allPlayerPortals.stream().filter(p -> !p.enabled()).toList();
             case "CHANNEL" -> allPlayerPortals.stream().filter(p -> p.channel() != null).toList();
@@ -189,12 +209,44 @@ public class PortalMenuRenderer {
         Inventory inventory = Bukkit.createInventory(holder, 54, text("Edit: " + portal.name(), NamedTextColor.GOLD));
         holder.setInventory(inventory);
 
+        // Gruppe 1: Navigation, Meta, Entities, Löschen (Row 0)
         inventory.setItem(EDIT_BACK_SLOT, createItem(
                 Material.BARRIER,
                 text("← Zurück", NamedTextColor.GRAY),
                 text("Zurück zu den Portal-Details", NamedTextColor.DARK_GRAY)
         ));
 
+        inventory.setItem(EDIT_RENAME_SLOT, createItem(
+                Material.NAME_TAG,
+                text("Umbenennen", NamedTextColor.WHITE),
+                text("Sendet den Rename-Befehl in den Chat", NamedTextColor.GRAY)
+        ));
+
+        inventory.setItem(EDIT_CHANNEL_SLOT, createItem(
+                Material.ENDER_CHEST,
+                text("Kanal: " + (portal.channel() != null ? portal.channel() : "Keiner"), NamedTextColor.LIGHT_PURPLE),
+                text(portal.channel() != null ? "Klicken zum Entfernen" : "Klicken um Kanal im Chat zu setzen", NamedTextColor.GRAY)
+        ));
+
+        inventory.setItem(EDIT_TOGGLE_MINECARTS_SLOT, createItem(
+                Material.MINECART,
+                text("Minecart-Transfer: " + (portal.transferMinecarts() ? "AN" : "AUS"), portal.transferMinecarts() ? NamedTextColor.GREEN : NamedTextColor.RED),
+                text("Klicken zum Umschalten", NamedTextColor.GRAY)
+        ));
+
+        inventory.setItem(EDIT_TOGGLE_XPORBS_SLOT, createItem(
+                Material.EXPERIENCE_BOTTLE,
+                text("XP-Orb-Transfer: " + (portal.transferXpOrbs() ? "AN" : "AUS"), portal.transferXpOrbs() ? NamedTextColor.GREEN : NamedTextColor.RED),
+                text("Klicken zum Umschalten", NamedTextColor.GRAY)
+        ));
+
+        inventory.setItem(EDIT_DELETE_SLOT, createItem(
+                Material.TNT,
+                text("Löschen", NamedTextColor.RED),
+                text("Portal permanent entfernen", NamedTextColor.DARK_GRAY)
+        ));
+
+        // Gruppe 2: Positionen, Gate & Vorschau (Row 2 links: 18..21)
         inventory.setItem(EDIT_POS1_SLOT, createItem(
                 Material.ENDER_PEARL,
                 text("Pos1 ändern", NamedTextColor.YELLOW),
@@ -205,22 +257,23 @@ public class PortalMenuRenderer {
         inventory.setItem(EDIT_POS2_SLOT, createItem(
                 Material.ENDER_EYE,
                 text("Pos2 ändern", NamedTextColor.AQUA),
-                text("Aktuell: " + portal.pos2().compact(), NamedTextColor.GRAY),
+                text("Aktuell: " + portal.world2() + " " + portal.pos2().compact(), NamedTextColor.GRAY),
                 text("Klicke, dann wähle einen Block in der Welt", NamedTextColor.AQUA)
         ));
 
-        inventory.setItem(EDIT_RENAME_SLOT, createItem(
-                Material.NAME_TAG,
-                text("Umbenennen", NamedTextColor.WHITE),
-                text("Sendet den Rename-Befehl in den Chat", NamedTextColor.GRAY)
+        inventory.setItem(EDIT_GATE_SLOT, createItem(
+                Material.REDSTONE_TORCH,
+                text("Redstone-Gate: " + (portal.gatePos() != null ? portal.gatePos().compact() : "Aus"), NamedTextColor.YELLOW),
+                text(portal.gatePos() != null ? "Klicken zum Entfernen" : "Klicken zum Setzen (Blickrichtung)", NamedTextColor.GRAY)
         ));
 
-        inventory.setItem(EDIT_DELETE_SLOT, createItem(
-                Material.TNT,
-                text("Löschen", NamedTextColor.RED),
-                text("Portal permanent entfernen", NamedTextColor.DARK_GRAY)
+        inventory.setItem(EDIT_PREVIEW_SLOT, createItem(
+                Material.SPYGLASS,
+                text("Wireframe anzeigen", NamedTextColor.AQUA),
+                text("Zeigt Pos1, Pos2, Extra-Ziele & Gate", NamedTextColor.GRAY)
         ));
 
+        // Gruppe 3: Basis-Transfer-Schalter (Row 2 rechts: 23..26)
         inventory.setItem(EDIT_TOGGLE_ENABLED_SLOT, createItem(
                 portal.enabled() ? Material.LIME_DYE : Material.GRAY_DYE,
                 text("Status: " + (portal.enabled() ? "Aktiv" : "Pausiert"), portal.enabled() ? NamedTextColor.GREEN : NamedTextColor.GRAY),
@@ -245,6 +298,7 @@ public class PortalMenuRenderer {
                 text("Items & Entities auch von Pos2 nach Pos1", NamedTextColor.DARK_GRAY)
         ));
 
+        // Gruppe 4: Filter & Mengen (Row 4 links: 36..41)
         inventory.setItem(EDIT_FILTER_ITEMS_SLOT, createItem(
                 Material.CHEST_MINECART,
                 text("Item-Filter bearbeiten", NamedTextColor.GOLD),
@@ -271,53 +325,32 @@ public class PortalMenuRenderer {
                 text("Klicken zum Umschalten", NamedTextColor.DARK_GRAY)
         ));
 
-        inventory.setItem(45, createItem(
+        inventory.setItem(EDIT_MIN_AMOUNT_SLOT, createItem(
                 Material.IRON_INGOT,
                 text("Mindestmenge (min): " + portal.minTransferAmount(), NamedTextColor.AQUA),
                 text("Klicken zum Wechseln (1 / 8 / 16 / 32 / 64)", NamedTextColor.GRAY)
         ));
 
-        inventory.setItem(46, createItem(
-                Material.CHEST,
+        inventory.setItem(EDIT_KEEP_AMOUNT_SLOT, createItem(
+                Material.BARREL,
                 text("Restmenge (keep): " + portal.keepInSource(), NamedTextColor.GOLD),
                 text("Klicken zum Wechseln (0 / 1 / 8 / 16 / 32)", NamedTextColor.GRAY)
         ));
 
-
-
-        inventory.setItem(25, createItem(
-                Material.BOOK,
-                text("Filter-Preset wählen", NamedTextColor.LIGHT_PURPLE),
-                text("Klicken um ein Preset anzuwenden", NamedTextColor.GRAY)
-        ));
-
-        inventory.setItem(15, createItem(
-                Material.REDSTONE_TORCH,
-                text("Redstone-Gate: " + (portal.gatePos() != null ? portal.gatePos().compact() : "Aus"), NamedTextColor.YELLOW),
-                text(portal.gatePos() != null ? "Klicken zum Entfernen" : "Klicken zum Setzen (Blickrichtung)", NamedTextColor.GRAY)
-        ));
-
-        inventory.setItem(8, createItem(
-                Material.ENDER_CHEST,
-                text("Kanal: " + (portal.channel() != null ? portal.channel() : "Keiner"), NamedTextColor.LIGHT_PURPLE),
-                text(portal.channel() != null ? "Klicken zum Entfernen" : "Per /portal modify channel setzen", NamedTextColor.GRAY)
-        ));
-
-
-        inventory.setItem(51, createItem(
-                Material.HOPPER,
+        inventory.setItem(EDIT_ROUTING_MODE_SLOT, createItem(
+                Material.REPEATER,
                 text("Routing: " + portal.routingMode().name(), NamedTextColor.AQUA),
                 text("Extra-Ziele: " + portal.extraTargets().size(), NamedTextColor.GRAY),
                 text("Klicken zum Wechseln", NamedTextColor.DARK_GRAY)
         ));
 
-        inventory.setItem(48, createItem(
+        inventory.setItem(EDIT_ADD_TARGET_SLOT, createItem(
                 Material.ENDER_EYE,
                 text("Extra-Ziel hinzufügen", NamedTextColor.GREEN),
                 text("Setzt Ziel auf Block in Blickrichtung", NamedTextColor.GRAY)
         ));
 
-        inventory.setItem(49, createItem(
+        inventory.setItem(EDIT_CLEAR_TARGETS_SLOT, createItem(
                 Material.LAVA_BUCKET,
                 text("Extra-Ziele leeren (" + portal.extraTargets().size() + ")", NamedTextColor.RED),
                 text("Klicken um alle Extra-Ziele zu entfernen", NamedTextColor.GRAY)
@@ -338,11 +371,6 @@ public class PortalMenuRenderer {
         PortalMenuHolder holder = PortalMenuHolder.filterMenu(portal.name());
         Inventory inventory = Bukkit.createInventory(holder, 54, text("Filter: " + portal.name(), NamedTextColor.GOLD));
         holder.setInventory(inventory);
-
-        ItemStack filler = createItem(Material.GRAY_STAINED_GLASS_PANE, text(" ", NamedTextColor.DARK_GRAY));
-        for (int i = 0; i < FILTER_ITEMS_START_SLOT; i++) {
-            inventory.setItem(i, filler);
-        }
 
         inventory.setItem(FILTER_BACK_SLOT, createItem(
                 Material.BARRIER,
@@ -407,11 +435,18 @@ public class PortalMenuRenderer {
     }
 
     public void openPortalPresets(Player player, String portalName) {
+        Optional<Portal> portalOpt = portalService.getPortal(portalName);
+        if (portalOpt.isEmpty() || !portalOpt.get().hasAccess(player.getUniqueId(), isAdmin(player))) {
+            player.sendMessage(text("Portal '" + portalName + "' wurde nicht gefunden oder gehört dir nicht.", NamedTextColor.RED));
+            openPortalList(player);
+            return;
+        }
+
         PortalMenuHolder holder = PortalMenuHolder.presetsMenu(portalName);
         Inventory inventory = Bukkit.createInventory(holder, 27, text("Presets: " + portalName, NamedTextColor.LIGHT_PURPLE));
         holder.setInventory(inventory);
 
-        inventory.setItem(22, createItem(
+        inventory.setItem(PRESETS_BACK_SLOT, createItem(
                 Material.ARROW,
                 text("Zurück", NamedTextColor.GRAY),
                 text("Zurück zum Bearbeiten", NamedTextColor.DARK_GRAY)
@@ -509,4 +544,3 @@ public class PortalMenuRenderer {
         return Component.text(content, color).decoration(TextDecoration.ITALIC, false);
     }
 }
-

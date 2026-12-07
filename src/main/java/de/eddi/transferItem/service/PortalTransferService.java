@@ -35,9 +35,12 @@ import org.bukkit.scheduler.BukkitTask;
 import org.bukkit.util.BoundingBox;
 import org.bukkit.util.Vector;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Periodically transfers dropped items, container items, and redstone signals
@@ -57,7 +60,8 @@ public class PortalTransferService implements Listener {
     private final Plugin plugin;
     private final PortalService portalService;
     private final NamespacedKey itemCooldownKey;
-    private final Map<String, Integer> lastRedstonePower = new HashMap<>();
+    private final Map<String, Map<BlockKey, Integer>> activeRedstoneTargets = new HashMap<>();
+    private final Map<String, RedstoneDirection> activeRedstoneDirection = new HashMap<>();
     private final Map<BlockKey, Integer> forcedRedstoneBlocks = new HashMap<>();
     private final java.util.Set<BlockKey> virtualRedstoneBlocks = new java.util.HashSet<>();
     private final Map<ChunkKey, Long> temporaryLoadedChunks = new HashMap<>();
@@ -98,8 +102,12 @@ public class PortalTransferService implements Listener {
                 world.setChunkForceLoaded(key.chunkX(), key.chunkZ(), false);
             }
         }
+        for (String portalName : new ArrayList<>(activeRedstoneTargets.keySet())) {
+            clearPortalRedstone(portalName);
+        }
         temporaryLoadedChunks.clear();
-        lastRedstonePower.clear();
+        activeRedstoneTargets.clear();
+        activeRedstoneDirection.clear();
         forcedRedstoneBlocks.clear();
         virtualRedstoneBlocks.clear();
         roundRobinIndex.clear();
@@ -183,8 +191,11 @@ public class PortalTransferService implements Listener {
     private void tickAllPortals() {
         long startNanos = System.nanoTime();
         long now = System.currentTimeMillis();
+        Set<String> existingPortals = new HashSet<>();
         for (Portal portal : portalService.getAllPortals()) {
+            existingPortals.add(portal.name());
             if (!portal.enabled() || portal.isSingleBlock()) {
+                clearPortalRedstone(portal.name());
                 continue;
             }
             if (portal.gateWorld() != null && portal.gatePos() != null) {
@@ -195,6 +206,7 @@ public class PortalTransferService implements Listener {
                     if (readRedstonePower(gateBlock) <= 0
                             && !gateBlock.isBlockPowered()
                             && !gateBlock.isBlockIndirectlyPowered()) {
+                        clearPortalRedstone(portal.name());
                         continue;
                     }
                 }
@@ -208,9 +220,10 @@ public class PortalTransferService implements Listener {
             BlockPos pos1 = portal.pos1();
             BlockPos pos2 = portal.pos2();
 
-            if (portal.transferRedstone() && isChunkLoaded(world1, pos1)) {
-                Block block1 = world1.getBlockAt(pos1.x(), pos1.y(), pos1.z());
-                transferRedstoneSignalToTargets(portal, block1);
+            if (!portal.transferRedstone()) {
+                clearPortalRedstone(portal.name());
+            } else {
+                tickPortalRedstone(portal, world1, pos1, world2, pos2);
             }
 
             Long sleepUntil = portalSleepUntil.get(portal.name());
@@ -236,6 +249,11 @@ public class PortalTransferService implements Listener {
                 portalSleepUntil.put(portal.name(), now + IDLE_SLEEP_MS);
             } else {
                 portalSleepUntil.remove(portal.name());
+            }
+        }
+        for (String tracked : new ArrayList<>(activeRedstoneTargets.keySet())) {
+            if (!existingPortals.contains(tracked)) {
+                clearPortalRedstone(tracked);
             }
         }
         lastTickDurationNanos = System.nanoTime() - startNanos;
@@ -352,11 +370,14 @@ public class PortalTransferService implements Listener {
         if (!(sourceBlock.getState() instanceof Container sourceContainer)) {
             return false;
         }
-        for (ItemStack stack : sourceContainer.getInventory().getContents()) {
-            if (stack != null && !stack.getType().isAir()
-                    && portal.allowsItem(stack)
-                    && stack.getAmount() >= portal.minTransferAmount()
-                    && stack.getAmount() > portal.keepInSource()) {
+        Inventory sourceInv = sourceContainer.getInventory();
+        for (ItemStack stack : sourceInv.getContents()) {
+            if (stack == null || stack.getType().isAir() || !portal.allowsItem(stack)) {
+                continue;
+            }
+            int totalForItem = countMatchingAmount(sourceInv, stack, portal.matchNbt());
+            int available = totalForItem - portal.keepInSource();
+            if (available >= portal.minTransferAmount()) {
                 return true;
             }
         }
@@ -472,42 +493,166 @@ public class PortalTransferService implements Listener {
             if (stack == null || stack.getType().isAir() || !portal.allowsItem(stack)) {
                 continue;
             }
-            if (stack.getAmount() < portal.minTransferAmount() || stack.getAmount() <= portal.keepInSource()) {
+            int totalForItem = countMatchingAmount(sourceInv, stack, portal.matchNbt());
+            int available = totalForItem - portal.keepInSource();
+            if (available < portal.minTransferAmount()) {
                 continue;
             }
 
-            ItemStack singleItem = stack.clone();
-            singleItem.setAmount(1);
+            int batchSize = portal.minTransferAmount() > 1
+                    ? Math.min(portal.minTransferAmount(), Math.min(available, stack.getMaxStackSize()))
+                    : 1;
 
-            Map<Integer, ItemStack> leftover = targetInv.addItem(singleItem);
-            if (leftover.isEmpty()) {
-                if (stack.getAmount() <= 1) {
-                    sourceInv.setItem(slot, null);
-                } else {
-                    stack.setAmount(stack.getAmount() - 1);
-                }
-                return 1;
+            ItemStack sendStack = stack.clone();
+            sendStack.setAmount(batchSize);
+
+            Map<Integer, ItemStack> leftover = targetInv.addItem(sendStack);
+            int leftoverAmount = leftover.isEmpty() ? 0 : leftover.values().iterator().next().getAmount();
+            int moved = batchSize - leftoverAmount;
+            if (moved > 0) {
+                consumeMatchingAmount(sourceInv, sendStack, moved, portal.matchNbt());
+                return moved;
             }
         }
         return 0;
     }
 
-    private void transferRedstoneSignalToTargets(Portal portal, Block block1) {
-        int power = readRedstonePower(block1);
+    private static int countMatchingAmount(Inventory inv, ItemStack candidate, boolean exactNbt) {
+        int total = 0;
+        for (ItemStack item : inv.getContents()) {
+            if (matchesCandidate(item, candidate, exactNbt)) {
+                total += item.getAmount();
+            }
+        }
+        return total;
+    }
 
-        Integer previous = lastRedstonePower.get(portal.name());
-        if (previous != null && previous == power) {
+    private static void consumeMatchingAmount(Inventory inv, ItemStack candidate, int amountToRemove, boolean exactNbt) {
+        int remaining = amountToRemove;
+        for (int slot = 0; slot < inv.getSize() && remaining > 0; slot++) {
+            ItemStack item = inv.getItem(slot);
+            if (!matchesCandidate(item, candidate, exactNbt)) {
+                continue;
+            }
+            int take = Math.min(remaining, item.getAmount());
+            if (take >= item.getAmount()) {
+                inv.setItem(slot, null);
+            } else {
+                item.setAmount(item.getAmount() - take);
+            }
+            remaining -= take;
+        }
+    }
+
+    private static boolean matchesCandidate(ItemStack item, ItemStack candidate, boolean exactNbt) {
+        if (item == null || item.getType().isAir()) {
+            return false;
+        }
+        return exactNbt ? candidate.isSimilar(item) : item.getType() == candidate.getType();
+    }
+
+    private void clearPortalRedstone(String portalName) {
+        activeRedstoneDirection.remove(portalName);
+        Map<BlockKey, Integer> targets = activeRedstoneTargets.remove(portalName);
+        if (targets == null || targets.isEmpty()) {
             return;
         }
-        lastRedstonePower.put(portal.name(), power);
+        for (Map.Entry<BlockKey, Integer> entry : targets.entrySet()) {
+            if (entry.getValue() == null || entry.getValue() <= 0) {
+                continue;
+            }
+            BlockKey key = entry.getKey();
+            World world = Bukkit.getWorld(key.worldName());
+            if (world != null && world.isChunkLoaded(key.x() >> 4, key.z() >> 4)) {
+                Block block = world.getBlockAt(key.x(), key.y(), key.z());
+                applyRedstonePower(block, 0);
+            }
+        }
+    }
 
-        for (PortalTarget target : portal.allTargets()) {
+    private void tickPortalRedstone(Portal portal, World world1, BlockPos pos1, World world2, BlockPos pos2) {
+        RedstoneDirection direction = activeRedstoneDirection.get(portal.name());
+
+        if (direction == RedstoneDirection.REVERSE) {
+            if (!portal.bidirectional()) {
+                clearPortalRedstone(portal.name());
+                return;
+            }
+            if (!isChunkLoaded(world2, pos2)) {
+                return;
+            }
+            Block block2 = world2.getBlockAt(pos2.x(), pos2.y(), pos2.z());
+            int reversePower = readRedstonePower(block2);
+            applyRedstoneToBlockList(portal.name(), reversePower, java.util.List.of(new PortalTarget(portal.world1(), pos1)));
+            if (reversePower <= 0) {
+                activeRedstoneDirection.remove(portal.name());
+            }
+            return;
+        }
+
+        if (isChunkLoaded(world1, pos1)) {
+            Block block1 = world1.getBlockAt(pos1.x(), pos1.y(), pos1.z());
+            int forwardPower = readRedstonePower(block1);
+            if (forwardPower > 0 || direction == RedstoneDirection.FORWARD) {
+                applyRedstoneToBlockList(portal.name(), forwardPower, portal.allTargets());
+                if (forwardPower > 0) {
+                    activeRedstoneDirection.put(portal.name(), RedstoneDirection.FORWARD);
+                } else {
+                    activeRedstoneDirection.remove(portal.name());
+                }
+                return;
+            }
+        }
+
+        if (portal.bidirectional() && isChunkLoaded(world2, pos2)) {
+            Block block2 = world2.getBlockAt(pos2.x(), pos2.y(), pos2.z());
+            int reversePower = readRedstonePower(block2);
+            if (reversePower > 0) {
+                applyRedstoneToBlockList(portal.name(), reversePower, java.util.List.of(new PortalTarget(portal.world1(), pos1)));
+                activeRedstoneDirection.put(portal.name(), RedstoneDirection.REVERSE);
+            }
+        }
+    }
+
+    private void applyRedstoneToBlockList(String portalName, int power, java.util.List<PortalTarget> targets) {
+        Map<BlockKey, Integer> targetPowers = activeRedstoneTargets.computeIfAbsent(portalName, k -> new HashMap<>());
+        Set<BlockKey> currentKeys = new HashSet<>();
+
+        for (PortalTarget target : targets) {
+            BlockKey targetKey = new BlockKey(target.world(), target.pos().x(), target.pos().y(), target.pos().z());
+            currentKeys.add(targetKey);
+
             World targetWorld = Bukkit.getWorld(target.world());
             if (targetWorld == null || !isChunkLoaded(targetWorld, target.pos())) {
+                targetPowers.remove(targetKey);
+                continue;
+            }
+            Integer previous = targetPowers.get(targetKey);
+            if (previous != null && previous == power) {
+                continue;
+            }
+            if (previous == null && power == 0 && !virtualRedstoneBlocks.contains(targetKey)) {
+                targetPowers.put(targetKey, 0);
                 continue;
             }
             Block targetBlock = targetWorld.getBlockAt(target.pos().x(), target.pos().y(), target.pos().z());
             applyRedstonePower(targetBlock, power);
+            targetPowers.put(targetKey, power);
+        }
+
+        Iterator<Map.Entry<BlockKey, Integer>> it = targetPowers.entrySet().iterator();
+        while (it.hasNext()) {
+            Map.Entry<BlockKey, Integer> entry = it.next();
+            if (!currentKeys.contains(entry.getKey())) {
+                if (entry.getValue() != null && entry.getValue() > 0) {
+                    BlockKey oldKey = entry.getKey();
+                    World oldWorld = Bukkit.getWorld(oldKey.worldName());
+                    if (oldWorld != null && oldWorld.isChunkLoaded(oldKey.x() >> 4, oldKey.z() >> 4)) {
+                        applyRedstonePower(oldWorld.getBlockAt(oldKey.x(), oldKey.y(), oldKey.z()), 0);
+                    }
+                }
+                it.remove();
+            }
         }
     }
 
@@ -620,5 +765,10 @@ public class PortalTransferService implements Listener {
     }
 
     private record BlockKey(String worldName, int x, int y, int z) {
+    }
+
+    private enum RedstoneDirection {
+        FORWARD,
+        REVERSE
     }
 }

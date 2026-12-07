@@ -1,5 +1,6 @@
 package de.eddi.transferItem.command;
 
+import de.eddi.transferItem.gui.PortalMenuRenderer;
 import de.eddi.transferItem.service.PortalService;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
@@ -27,7 +28,7 @@ public class PortalTabCompleter implements TabCompleter {
     private static final List<String> TOGGLE_FLAGS = List.of(
             "enabled", "items", "redstone", "bidirectional", "minecarts", "xporbs", "nbt");
     private static final List<String> FILTER_ACTIONS = List.of(
-            "add", "remove", "clear", "mode", "addtag", "removetag", "min", "keep");
+            "add", "remove", "addnbt", "clearnbt", "clear", "mode", "addtag", "removetag", "min", "keep");
     private static final List<String> TARGET_ACTIONS = List.of(
             "add", "remove", "list", "clear", "mode");
     private static final List<String> ROUTING_MODES = List.of(
@@ -62,6 +63,10 @@ public class PortalTabCompleter implements TabCompleter {
             return suggestions;
         }
 
+        List<String> portalNames = PortalMenuRenderer.isAdmin(player)
+                ? portalService.getAllPortalNames()
+                : portalService.getPlayerPortalNames(player.getUniqueId());
+
         String subCommand = args[0].toLowerCase(Locale.ROOT);
         switch (subCommand) {
             case "create" -> {
@@ -72,22 +77,25 @@ public class PortalTabCompleter implements TabCompleter {
                     StringUtil.copyPartialMatches(current, CoordinateParser.suggestForAxis(player, axis), suggestions);
                 }
             }
+            case "list" -> {
+                if (args.length == 2 && PortalMenuRenderer.isAdmin(player)) {
+                    StringUtil.copyPartialMatches(current, List.of("all"), suggestions);
+                }
+            }
             case "info", "delete" -> {
                 if (args.length == 2) {
-                    StringUtil.copyPartialMatches(current, portalService.getPlayerPortalNames(player.getUniqueId()),
-                            suggestions);
+                    StringUtil.copyPartialMatches(current, portalNames, suggestions);
                 }
             }
             case "preview" -> {
                 if (args.length == 2) {
-                    StringUtil.copyPartialMatches(current, portalService.getPlayerPortalNames(player.getUniqueId()),
-                            suggestions);
+                    StringUtil.copyPartialMatches(current, portalNames, suggestions);
                 } else if (args.length == 3) {
                     StringUtil.copyPartialMatches(current, PREVIEW_MODES, suggestions);
                 }
             }
-            case "modify" -> completeModify(player, args, current, suggestions);
-            case "preset" -> completePreset(player, args, current, suggestions);
+            case "modify" -> completeModify(player, portalNames, args, current, suggestions);
+            case "preset" -> completePreset(portalNames, args, current, suggestions);
             default -> {
             }
         }
@@ -96,10 +104,9 @@ public class PortalTabCompleter implements TabCompleter {
         return suggestions;
     }
 
-    private void completeModify(Player player, String[] args, String current, List<String> suggestions) {
+    private void completeModify(Player player, List<String> portalNames, String[] args, String current, List<String> suggestions) {
         if (args.length == 2) {
-            StringUtil.copyPartialMatches(current, portalService.getPlayerPortalNames(player.getUniqueId()),
-                    suggestions);
+            StringUtil.copyPartialMatches(current, portalNames, suggestions);
             return;
         }
         if (args.length == 3) {
@@ -155,14 +162,13 @@ public class PortalTabCompleter implements TabCompleter {
         }
     }
 
-    private void completePreset(Player player, String[] args, String current, List<String> suggestions) {
+    private void completePreset(List<String> portalNames, String[] args, String current, List<String> suggestions) {
         if (args.length == 2) {
             StringUtil.copyPartialMatches(current, PRESET_ACTIONS, suggestions);
         } else if (args.length == 3 && args[1].equalsIgnoreCase("export")) {
             StringUtil.copyPartialMatches(current, portalService.getFilterPresetNames(), suggestions);
-        } else if (args.length == 3 && !args[1].equalsIgnoreCase("list")) {
-            StringUtil.copyPartialMatches(current, portalService.getPlayerPortalNames(player.getUniqueId()),
-                    suggestions);
+        } else if (args.length == 3 && !args[1].equalsIgnoreCase("list") && !args[1].equalsIgnoreCase("import")) {
+            StringUtil.copyPartialMatches(current, portalNames, suggestions);
         } else if (args.length == 4 && args[1].equalsIgnoreCase("apply")) {
             StringUtil.copyPartialMatches(current, portalService.getFilterPresetNames(), suggestions);
         }

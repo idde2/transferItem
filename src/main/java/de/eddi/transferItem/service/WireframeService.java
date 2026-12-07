@@ -2,6 +2,7 @@ package de.eddi.transferItem.service;
 
 import de.eddi.transferItem.model.BlockPos;
 import de.eddi.transferItem.model.Portal;
+import de.eddi.transferItem.model.PortalTarget;
 import org.bukkit.Bukkit;
 import org.bukkit.Color;
 import org.bukkit.Location;
@@ -59,10 +60,13 @@ public class WireframeService {
         World gateWorld = portal.gateWorld() != null ? Bukkit.getWorld(portal.gateWorld()) : null;
         Particle.DustOptions dust1 = new Particle.DustOptions(Color.YELLOW, 1.0f);
         Particle.DustOptions dust2 = new Particle.DustOptions(color, 1.0f);
+        Particle.DustOptions dustExtra = new Particle.DustOptions(Color.FUCHSIA, 1.0f);
         Particle.DustOptions dustGate = new Particle.DustOptions(Color.RED, 1.0f);
         Location cursor1 = world1 != null ? new Location(world1, 0, 0, 0) : null;
         Location cursor2 = world2 != null ? new Location(world2, 0, 0, 0) : null;
+        Location cursorExtra = new Location(world1 != null ? world1 : world2, 0, 0, 0);
         Location cursorGate = gateWorld != null ? new Location(gateWorld, 0, 0, 0) : null;
+        var extraTargets = portal.extraTargets();
 
         BukkitTask task = new BukkitRunnable() {
             long elapsed = 0;
@@ -79,6 +83,14 @@ public class WireframeService {
                 }
                 if (world2 != null && cursor2 != null && !portal.isSingleBlock() && world2.isChunkLoaded(p2.x() >> 4, p2.z() >> 4)) {
                     drawBoxEdges(world2, cursor2, p2.x(), p2.y(), p2.z(), p2.x() + 1.0, p2.y() + 1.0, p2.z() + 1.0, PARTICLE_STEP, dust2);
+                }
+                for (PortalTarget extra : extraTargets) {
+                    World extraWorld = Bukkit.getWorld(extra.world());
+                    BlockPos ep = extra.pos();
+                    if (extraWorld != null && extraWorld.isChunkLoaded(ep.x() >> 4, ep.z() >> 4)) {
+                        cursorExtra.setWorld(extraWorld);
+                        drawBoxEdges(extraWorld, cursorExtra, ep.x(), ep.y(), ep.z(), ep.x() + 1.0, ep.y() + 1.0, ep.z() + 1.0, PARTICLE_STEP, dustExtra);
+                    }
                 }
                 if (gateWorld != null && gatePos != null && cursorGate != null && gateWorld.isChunkLoaded(gatePos.x() >> 4, gatePos.z() >> 4)) {
                     drawBoxEdges(gateWorld, cursorGate, gatePos.x(), gatePos.y(), gatePos.z(), gatePos.x() + 1.0, gatePos.y() + 1.0, gatePos.z() + 1.0, PARTICLE_STEP, dustGate);

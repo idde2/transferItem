@@ -2,10 +2,14 @@ package de.eddi.transferItem.service;
 
 import de.eddi.transferItem.model.BlockPos;
 import de.eddi.transferItem.model.FilterMode;
+import de.eddi.transferItem.model.FilterPreset;
 import de.eddi.transferItem.model.Portal;
 import de.eddi.transferItem.model.PortalConfig;
+import de.eddi.transferItem.model.PortalTarget;
+import de.eddi.transferItem.model.RoutingMode;
 import de.eddi.transferItem.storage.PortalStorage;
 import org.bukkit.Material;
+import org.bukkit.inventory.ItemStack;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -79,7 +83,8 @@ public class PortalService {
                     raw.isTransferXpOrbsOrDefault(),
                     raw.channel(),
                     raw.gateWorld(),
-                    raw.toGatePos()
+                    raw.toGatePos(),
+                    raw.toNbtFilterSet()
             );
             portalsByName.put(name, portal);
         }
@@ -125,9 +130,18 @@ public class PortalService {
         return List.copyOf(portalsByName.values());
     }
 
+    public List<String> getAllPortalNames() {
+        return portalsByName.keySet().stream().sorted().toList();
+    }
+
     public boolean isOwner(UUID playerId, String portalName) {
         Portal portal = portalsByName.get(portalName);
         return portal != null && portal.isOwnedBy(playerId);
+    }
+
+    public boolean hasAccess(UUID playerId, String portalName, boolean isAdmin) {
+        Portal portal = portalsByName.get(portalName);
+        return portal != null && portal.hasAccess(playerId, isAdmin);
     }
 
     public boolean isDebugWireframeEnabled() {
@@ -164,20 +178,27 @@ public class PortalService {
     }
 
     public PortalActionResult deletePortal(UUID actor, String name) {
+        return deletePortal(actor, false, name);
+    }
+
+    public PortalActionResult deletePortal(UUID actor, boolean isAdmin, String name) {
         Portal portal = portalsByName.get(name);
         if (portal == null) {
             return PortalActionResult.error("Portal '" + name + "' existiert nicht!");
         }
-        if (!portal.isOwnedBy(actor)) {
+        if (!portal.hasAccess(actor, isAdmin)) {
             return PortalActionResult.error("Du hast keinen Zugriff auf das Portal '" + name + "'!");
         }
 
         portalsByName.remove(name);
         PortalConfig config = storage.getConfig();
         config.getPortals().remove(name);
-        List<String> ownerList = config.getPlayers().get(actor.toString());
-        if (ownerList != null) {
-            ownerList.remove(name);
+        UUID ownerId = portal.owner() != null ? portal.owner() : actor;
+        if (ownerId != null) {
+            List<String> ownerList = config.getPlayers().get(ownerId.toString());
+            if (ownerList != null) {
+                ownerList.remove(name);
+            }
         }
 
         storage.save();
@@ -185,11 +206,15 @@ public class PortalService {
     }
 
     public PortalActionResult renamePortal(UUID actor, String oldName, String newName) {
+        return renamePortal(actor, false, oldName, newName);
+    }
+
+    public PortalActionResult renamePortal(UUID actor, boolean isAdmin, String oldName, String newName) {
         Portal portal = portalsByName.get(oldName);
         if (portal == null) {
             return PortalActionResult.error("Portal '" + oldName + "' existiert nicht!");
         }
-        if (!portal.isOwnedBy(actor)) {
+        if (!portal.hasAccess(actor, isAdmin)) {
             return PortalActionResult.error("Du bist nicht berechtigt, dieses Portal umzubenennen!");
         }
         if (!isValidPortalName(newName)) {
@@ -210,13 +235,16 @@ public class PortalService {
         config.getPortals().remove(oldName);
         config.getPortals().put(newName, PortalConfig.PortalEntry.fromPortal(renamed));
 
-        List<String> ownerList = config.getPlayers().get(actor.toString());
-        if (ownerList != null) {
-            int index = ownerList.indexOf(oldName);
-            if (index >= 0) {
-                ownerList.set(index, newName);
-            } else {
-                ownerList.add(newName);
+        UUID ownerId = portal.owner() != null ? portal.owner() : actor;
+        if (ownerId != null) {
+            List<String> ownerList = config.getPlayers().get(ownerId.toString());
+            if (ownerList != null) {
+                int index = ownerList.indexOf(oldName);
+                if (index >= 0) {
+                    ownerList.set(index, newName);
+                } else {
+                    ownerList.add(newName);
+                }
             }
         }
 
@@ -225,11 +253,15 @@ public class PortalService {
     }
 
     public PortalActionResult updatePos1(UUID actor, String name, String actorWorld, BlockPos newPos1) {
+        return updatePos1(actor, false, name, actorWorld, newPos1);
+    }
+
+    public PortalActionResult updatePos1(UUID actor, boolean isAdmin, String name, String actorWorld, BlockPos newPos1) {
         Portal portal = portalsByName.get(name);
         if (portal == null) {
             return PortalActionResult.error("Portal '" + name + "' existiert nicht!");
         }
-        if (!portal.isOwnedBy(actor)) {
+        if (!portal.hasAccess(actor, isAdmin)) {
             return PortalActionResult.error("Du bist nicht berechtigt, dieses Portal zu ändern!");
         }
 
@@ -239,11 +271,15 @@ public class PortalService {
     }
 
     public PortalActionResult updatePos2(UUID actor, String name, String actorWorld, BlockPos newPos2) {
+        return updatePos2(actor, false, name, actorWorld, newPos2);
+    }
+
+    public PortalActionResult updatePos2(UUID actor, boolean isAdmin, String name, String actorWorld, BlockPos newPos2) {
         Portal portal = portalsByName.get(name);
         if (portal == null) {
             return PortalActionResult.error("Portal '" + name + "' existiert nicht!");
         }
-        if (!portal.isOwnedBy(actor)) {
+        if (!portal.hasAccess(actor, isAdmin)) {
             return PortalActionResult.error("Du bist nicht berechtigt, dieses Portal zu ändern!");
         }
 
@@ -253,11 +289,15 @@ public class PortalService {
     }
 
     public PortalActionResult updateBounds(UUID actor, String name, String actorWorld, BlockPos pos1, BlockPos pos2) {
+        return updateBounds(actor, false, name, actorWorld, pos1, pos2);
+    }
+
+    public PortalActionResult updateBounds(UUID actor, boolean isAdmin, String name, String actorWorld, BlockPos pos1, BlockPos pos2) {
         Portal portal = portalsByName.get(name);
         if (portal == null) {
             return PortalActionResult.error("Portal '" + name + "' existiert nicht!");
         }
-        if (!portal.isOwnedBy(actor)) {
+        if (!portal.hasAccess(actor, isAdmin)) {
             return PortalActionResult.error("Du bist nicht berechtigt, dieses Portal zu ändern!");
         }
 
@@ -267,11 +307,15 @@ public class PortalService {
     }
 
     public PortalActionResult toggleEnabled(UUID actor, String name) {
+        return toggleEnabled(actor, false, name);
+    }
+
+    public PortalActionResult toggleEnabled(UUID actor, boolean isAdmin, String name) {
         Portal portal = portalsByName.get(name);
         if (portal == null) {
             return PortalActionResult.error("Portal '" + name + "' existiert nicht!");
         }
-        if (!portal.isOwnedBy(actor)) {
+        if (!portal.hasAccess(actor, isAdmin)) {
             return PortalActionResult.error("Du bist nicht berechtigt, dieses Portal zu ändern!");
         }
         Portal updated = portal.withEnabled(!portal.enabled());
@@ -280,11 +324,15 @@ public class PortalService {
     }
 
     public PortalActionResult toggleBidirectional(UUID actor, String name) {
+        return toggleBidirectional(actor, false, name);
+    }
+
+    public PortalActionResult toggleBidirectional(UUID actor, boolean isAdmin, String name) {
         Portal portal = portalsByName.get(name);
         if (portal == null) {
             return PortalActionResult.error("Portal '" + name + "' existiert nicht!");
         }
-        if (!portal.isOwnedBy(actor)) {
+        if (!portal.hasAccess(actor, isAdmin)) {
             return PortalActionResult.error("Du bist nicht berechtigt, dieses Portal zu ändern!");
         }
         Portal updated = portal.withBidirectional(!portal.bidirectional());
@@ -293,11 +341,15 @@ public class PortalService {
     }
 
     public PortalActionResult toggleTransferItems(UUID actor, String name) {
+        return toggleTransferItems(actor, false, name);
+    }
+
+    public PortalActionResult toggleTransferItems(UUID actor, boolean isAdmin, String name) {
         Portal portal = portalsByName.get(name);
         if (portal == null) {
             return PortalActionResult.error("Portal '" + name + "' existiert nicht!");
         }
-        if (!portal.isOwnedBy(actor)) {
+        if (!portal.hasAccess(actor, isAdmin)) {
             return PortalActionResult.error("Du bist nicht berechtigt, dieses Portal zu ändern!");
         }
         Portal updated = portal.withTransferItems(!portal.transferItems());
@@ -306,11 +358,15 @@ public class PortalService {
     }
 
     public PortalActionResult toggleTransferRedstone(UUID actor, String name) {
+        return toggleTransferRedstone(actor, false, name);
+    }
+
+    public PortalActionResult toggleTransferRedstone(UUID actor, boolean isAdmin, String name) {
         Portal portal = portalsByName.get(name);
         if (portal == null) {
             return PortalActionResult.error("Portal '" + name + "' existiert nicht!");
         }
-        if (!portal.isOwnedBy(actor)) {
+        if (!portal.hasAccess(actor, isAdmin)) {
             return PortalActionResult.error("Du bist nicht berechtigt, dieses Portal zu ändern!");
         }
         Portal updated = portal.withTransferRedstone(!portal.transferRedstone());
@@ -319,11 +375,15 @@ public class PortalService {
     }
 
     public PortalActionResult addFilterMaterial(UUID actor, String name, Material material) {
+        return addFilterMaterial(actor, false, name, material);
+    }
+
+    public PortalActionResult addFilterMaterial(UUID actor, boolean isAdmin, String name, Material material) {
         Portal portal = portalsByName.get(name);
         if (portal == null) {
             return PortalActionResult.error("Portal '" + name + "' existiert nicht!");
         }
-        if (!portal.isOwnedBy(actor)) {
+        if (!portal.hasAccess(actor, isAdmin)) {
             return PortalActionResult.error("Du bist nicht berechtigt, dieses Portal zu ändern!");
         }
         Set<Material> next = new HashSet<>(portal.itemFilter());
@@ -335,11 +395,15 @@ public class PortalService {
     }
 
     public PortalActionResult removeFilterMaterial(UUID actor, String name, Material material) {
+        return removeFilterMaterial(actor, false, name, material);
+    }
+
+    public PortalActionResult removeFilterMaterial(UUID actor, boolean isAdmin, String name, Material material) {
         Portal portal = portalsByName.get(name);
         if (portal == null) {
             return PortalActionResult.error("Portal '" + name + "' existiert nicht!");
         }
-        if (!portal.isOwnedBy(actor)) {
+        if (!portal.hasAccess(actor, isAdmin)) {
             return PortalActionResult.error("Du bist nicht berechtigt, dieses Portal zu ändern!");
         }
         Set<Material> next = new HashSet<>(portal.itemFilter());
@@ -351,23 +415,31 @@ public class PortalService {
     }
 
     public PortalActionResult clearFilter(UUID actor, String name) {
+        return clearFilter(actor, false, name);
+    }
+
+    public PortalActionResult clearFilter(UUID actor, boolean isAdmin, String name) {
         Portal portal = portalsByName.get(name);
         if (portal == null) {
             return PortalActionResult.error("Portal '" + name + "' existiert nicht!");
         }
-        if (!portal.isOwnedBy(actor)) {
+        if (!portal.hasAccess(actor, isAdmin)) {
             return PortalActionResult.error("Du bist nicht berechtigt, dieses Portal zu ändern!");
         }
-        saveUpdatedPortal(portal.withItemFilter(Set.of()));
-        return PortalActionResult.ok("Item-Filter für '" + name + "' geleert.");
+        saveUpdatedPortal(portal.withItemFilter(Set.of()).withNbtFilters(Set.of()));
+        return PortalActionResult.ok("Item- & NBT-Filter für '" + name + "' geleert.");
     }
 
     public PortalActionResult toggleFilterMode(UUID actor, String name) {
+        return toggleFilterMode(actor, false, name);
+    }
+
+    public PortalActionResult toggleFilterMode(UUID actor, boolean isAdmin, String name) {
         Portal portal = portalsByName.get(name);
         if (portal == null) {
             return PortalActionResult.error("Portal '" + name + "' existiert nicht!");
         }
-        if (!portal.isOwnedBy(actor)) {
+        if (!portal.hasAccess(actor, isAdmin)) {
             return PortalActionResult.error("Du bist nicht berechtigt, dieses Portal zu ändern!");
         }
         FilterMode next = portal.filterMode() == FilterMode.WHITELIST ? FilterMode.BLACKLIST : FilterMode.WHITELIST;
@@ -376,11 +448,15 @@ public class PortalService {
     }
 
     public PortalActionResult setFilterMode(UUID actor, String name, FilterMode mode) {
+        return setFilterMode(actor, false, name, mode);
+    }
+
+    public PortalActionResult setFilterMode(UUID actor, boolean isAdmin, String name, FilterMode mode) {
         Portal portal = portalsByName.get(name);
         if (portal == null) {
             return PortalActionResult.error("Portal '" + name + "' existiert nicht!");
         }
-        if (!portal.isOwnedBy(actor)) {
+        if (!portal.hasAccess(actor, isAdmin)) {
             return PortalActionResult.error("Du bist nicht berechtigt, dieses Portal zu ändern!");
         }
         saveUpdatedPortal(portal.withFilterMode(mode));
@@ -403,12 +479,16 @@ public class PortalService {
     // --- #2 Extended Item Filters ---
 
     public PortalActionResult addTagFilter(UUID actor, String name, String tag) {
+        return addTagFilter(actor, false, name, tag);
+    }
+
+    public PortalActionResult addTagFilter(UUID actor, boolean isAdmin, String name, String tag) {
         Portal portal = portalsByName.get(name);
         if (portal == null) return PortalActionResult.error("Portal '" + name + "' wurde nicht gefunden.");
-        if (!portal.isOwnedBy(actor)) return PortalActionResult.error("Du darfst dieses Portal nicht bearbeiten.");
+        if (!portal.hasAccess(actor, isAdmin)) return PortalActionResult.error("Du darfst dieses Portal nicht bearbeiten.");
         if (tag == null || tag.isBlank()) return PortalActionResult.error("Ungültiger Tag.");
         String normalized = tag.startsWith("#") ? tag.substring(1).trim().toLowerCase() : tag.trim().toLowerCase();
-        Set<String> updatedTags = new java.util.HashSet<>(portal.tagFilters());
+        Set<String> updatedTags = new HashSet<>(portal.tagFilters());
         updatedTags.add(normalized);
         Portal updated = portal.withTagFilters(updatedTags);
         saveUpdatedPortal(updated);
@@ -416,11 +496,15 @@ public class PortalService {
     }
 
     public PortalActionResult removeTagFilter(UUID actor, String name, String tag) {
+        return removeTagFilter(actor, false, name, tag);
+    }
+
+    public PortalActionResult removeTagFilter(UUID actor, boolean isAdmin, String name, String tag) {
         Portal portal = portalsByName.get(name);
         if (portal == null) return PortalActionResult.error("Portal '" + name + "' wurde nicht gefunden.");
-        if (!portal.isOwnedBy(actor)) return PortalActionResult.error("Du darfst dieses Portal nicht bearbeiten.");
+        if (!portal.hasAccess(actor, isAdmin)) return PortalActionResult.error("Du darfst dieses Portal nicht bearbeiten.");
         String normalized = tag == null ? "" : (tag.startsWith("#") ? tag.substring(1).trim().toLowerCase() : tag.trim().toLowerCase());
-        Set<String> updatedTags = new java.util.HashSet<>(portal.tagFilters());
+        Set<String> updatedTags = new HashSet<>(portal.tagFilters());
         if (!updatedTags.remove(normalized)) {
             return PortalActionResult.error("Tag '#" + normalized + "' war nicht im Filter.");
         }
@@ -429,28 +513,88 @@ public class PortalService {
         return PortalActionResult.ok("Tag-Filter '#" + normalized + "' entfernt.");
     }
 
-    public PortalActionResult toggleMatchNbt(UUID actor, String name) {
+    public PortalActionResult addNbtFilter(UUID actor, String name, ItemStack stack) {
+        return addNbtFilter(actor, false, name, stack);
+    }
+
+    public PortalActionResult addNbtFilter(UUID actor, boolean isAdmin, String name, ItemStack stack) {
         Portal portal = portalsByName.get(name);
         if (portal == null) return PortalActionResult.error("Portal '" + name + "' wurde nicht gefunden.");
-        if (!portal.isOwnedBy(actor)) return PortalActionResult.error("Du darfst dieses Portal nicht bearbeiten.");
+        if (!portal.hasAccess(actor, isAdmin)) return PortalActionResult.error("Du darfst dieses Portal nicht bearbeiten.");
+        String encoded = Portal.encodeItemStack(stack);
+        if (encoded == null) {
+            return PortalActionResult.error("Ungültiges Item für den NBT-Filter.");
+        }
+        Set<String> next = new HashSet<>(portal.nbtFilters());
+        if (!next.add(encoded)) {
+            return PortalActionResult.error("Dieses exakte Item ist bereits im NBT-Filter.");
+        }
+        Portal updated = portal.withNbtFilters(next);
+        if (!updated.matchNbt()) {
+            updated = updated.withMatchNbt(true);
+        }
+        saveUpdatedPortal(updated);
+        return PortalActionResult.ok(stack.getType().name() + " (exakt mit NBT/Components) zum Filter hinzugefügt.");
+    }
+
+    public PortalActionResult removeNbtFilter(UUID actor, String name, String encoded) {
+        return removeNbtFilter(actor, false, name, encoded);
+    }
+
+    public PortalActionResult removeNbtFilter(UUID actor, boolean isAdmin, String name, String encoded) {
+        Portal portal = portalsByName.get(name);
+        if (portal == null) return PortalActionResult.error("Portal '" + name + "' wurde nicht gefunden.");
+        if (!portal.hasAccess(actor, isAdmin)) return PortalActionResult.error("Du darfst dieses Portal nicht bearbeiten.");
+        Set<String> next = new HashSet<>(portal.nbtFilters());
+        if (encoded == null || !next.remove(encoded)) {
+            return PortalActionResult.error("Dieses NBT-Item war nicht im Filter.");
+        }
+        saveUpdatedPortal(portal.withNbtFilters(next));
+        return PortalActionResult.ok("Exaktes NBT-Item aus dem Filter entfernt.");
+    }
+
+    public PortalActionResult clearNbtFilters(UUID actor, boolean isAdmin, String name) {
+        Portal portal = portalsByName.get(name);
+        if (portal == null) return PortalActionResult.error("Portal '" + name + "' wurde nicht gefunden.");
+        if (!portal.hasAccess(actor, isAdmin)) return PortalActionResult.error("Du darfst dieses Portal nicht bearbeiten.");
+        saveUpdatedPortal(portal.withNbtFilters(Set.of()));
+        return PortalActionResult.ok("Alle exakten NBT-Filter von '" + name + "' entfernt.");
+    }
+
+    public PortalActionResult toggleMatchNbt(UUID actor, String name) {
+        return toggleMatchNbt(actor, false, name);
+    }
+
+    public PortalActionResult toggleMatchNbt(UUID actor, boolean isAdmin, String name) {
+        Portal portal = portalsByName.get(name);
+        if (portal == null) return PortalActionResult.error("Portal '" + name + "' wurde nicht gefunden.");
+        if (!portal.hasAccess(actor, isAdmin)) return PortalActionResult.error("Du darfst dieses Portal nicht bearbeiten.");
         Portal updated = portal.withMatchNbt(!portal.matchNbt());
         saveUpdatedPortal(updated);
         return PortalActionResult.ok("NBT/Component-Matching: " + (updated.matchNbt() ? "AN" : "AUS"));
     }
 
     public PortalActionResult setMinTransferAmount(UUID actor, String name, int amount) {
+        return setMinTransferAmount(actor, false, name, amount);
+    }
+
+    public PortalActionResult setMinTransferAmount(UUID actor, boolean isAdmin, String name, int amount) {
         Portal portal = portalsByName.get(name);
         if (portal == null) return PortalActionResult.error("Portal '" + name + "' wurde nicht gefunden.");
-        if (!portal.isOwnedBy(actor)) return PortalActionResult.error("Du darfst dieses Portal nicht bearbeiten.");
+        if (!portal.hasAccess(actor, isAdmin)) return PortalActionResult.error("Du darfst dieses Portal nicht bearbeiten.");
         Portal updated = portal.withMinTransferAmount(Math.max(1, amount));
         saveUpdatedPortal(updated);
         return PortalActionResult.ok("Mindestmenge zum Transfer auf " + updated.minTransferAmount() + " gesetzt.");
     }
 
     public PortalActionResult setKeepInSource(UUID actor, String name, int amount) {
+        return setKeepInSource(actor, false, name, amount);
+    }
+
+    public PortalActionResult setKeepInSource(UUID actor, boolean isAdmin, String name, int amount) {
         Portal portal = portalsByName.get(name);
         if (portal == null) return PortalActionResult.error("Portal '" + name + "' wurde nicht gefunden.");
-        if (!portal.isOwnedBy(actor)) return PortalActionResult.error("Du darfst dieses Portal nicht bearbeiten.");
+        if (!portal.hasAccess(actor, isAdmin)) return PortalActionResult.error("Du darfst dieses Portal nicht bearbeiten.");
         Portal updated = portal.withKeepInSource(Math.max(0, amount));
         saveUpdatedPortal(updated);
         return PortalActionResult.ok("Restmenge in Quelle auf " + updated.keepInSource() + " gesetzt.");
@@ -458,191 +602,43 @@ public class PortalService {
 
     // --- #1 1-to-N Routing ---
 
-    public PortalActionResult addExtraTarget(UUID actor, String name, String world, de.eddi.transferItem.model.BlockPos pos) {
+    public PortalActionResult addExtraTarget(UUID actor, String name, String world, BlockPos pos) {
+        return addExtraTarget(actor, false, name, world, pos, 1);
+    }
+
+    public PortalActionResult addExtraTarget(UUID actor, String name, String world, BlockPos pos, int weight) {
+        return addExtraTarget(actor, false, name, world, pos, weight);
+    }
+
+    public PortalActionResult addExtraTarget(UUID actor, boolean isAdmin, String name, String world, BlockPos pos, int weight) {
         Portal portal = portalsByName.get(name);
         if (portal == null) return PortalActionResult.error("Portal '" + name + "' wurde nicht gefunden.");
-        if (!portal.isOwnedBy(actor)) return PortalActionResult.error("Du darfst dieses Portal nicht bearbeiten.");
-        java.util.List<de.eddi.transferItem.model.PortalTarget> targets = new java.util.ArrayList<>(portal.extraTargets());
-        de.eddi.transferItem.model.PortalTarget newTarget = new de.eddi.transferItem.model.PortalTarget(world, pos);
-        if (targets.contains(newTarget) || (portal.world2().equals(world) && portal.pos2().equals(pos))) {
+        if (!portal.hasAccess(actor, isAdmin)) return PortalActionResult.error("Du darfst dieses Portal nicht bearbeiten.");
+        List<PortalTarget> targets = new ArrayList<>(portal.extraTargets());
+        PortalTarget newTarget = new PortalTarget(world, pos, weight);
+        boolean alreadyExists = (portal.world2().equals(world) && portal.pos2().equals(pos))
+                || targets.stream().anyMatch(t -> t.world().equals(world) && t.pos().equals(pos));
+        if (alreadyExists) {
             return PortalActionResult.error("Dieses Ziel ist bereits vorhanden.");
         }
         targets.add(newTarget);
         Portal updated = portal.withExtraTargets(targets);
-        if (updated.routingMode() == de.eddi.transferItem.model.RoutingMode.SINGLE) {
-            updated = updated.withRoutingMode(de.eddi.transferItem.model.RoutingMode.ROUND_ROBIN);
-        }
-        saveUpdatedPortal(updated);
-        return PortalActionResult.ok("Zusätzliches Ziel hinzugefügt (" + targets.size() + " Extra-Ziele).");
-    }
-
-    public PortalActionResult clearExtraTargets(UUID actor, String name) {
-        Portal portal = portalsByName.get(name);
-        if (portal == null) return PortalActionResult.error("Portal '" + name + "' wurde nicht gefunden.");
-        if (!portal.isOwnedBy(actor)) return PortalActionResult.error("Du darfst dieses Portal nicht bearbeiten.");
-        Portal updated = portal.withExtraTargets(java.util.List.of())
-                .withRoutingMode(de.eddi.transferItem.model.RoutingMode.SINGLE);
-        saveUpdatedPortal(updated);
-        return PortalActionResult.ok("Alle Extra-Ziele entfernt.");
-    }
-
-    public PortalActionResult setRoutingMode(UUID actor, String name, de.eddi.transferItem.model.RoutingMode mode) {
-        Portal portal = portalsByName.get(name);
-        if (portal == null) return PortalActionResult.error("Portal '" + name + "' wurde nicht gefunden.");
-        if (!portal.isOwnedBy(actor)) return PortalActionResult.error("Du darfst dieses Portal nicht bearbeiten.");
-        Portal updated = portal.withRoutingMode(mode);
-        saveUpdatedPortal(updated);
-        return PortalActionResult.ok("Routing-Modus auf " + mode.name() + " gesetzt.");
-    }
-
-    // --- #6 Entity Transfer ---
-
-    public PortalActionResult toggleMinecarts(UUID actor, String name) {
-        Portal portal = portalsByName.get(name);
-        if (portal == null) return PortalActionResult.error("Portal '" + name + "' wurde nicht gefunden.");
-        if (!portal.isOwnedBy(actor)) return PortalActionResult.error("Du darfst dieses Portal nicht bearbeiten.");
-        Portal updated = portal.withTransferMinecarts(!portal.transferMinecarts());
-        saveUpdatedPortal(updated);
-        return PortalActionResult.ok("Minecart-Transfer: " + (updated.transferMinecarts() ? "AN" : "AUS"));
-    }
-
-    public PortalActionResult toggleXpOrbs(UUID actor, String name) {
-        Portal portal = portalsByName.get(name);
-        if (portal == null) return PortalActionResult.error("Portal '" + name + "' wurde nicht gefunden.");
-        if (!portal.isOwnedBy(actor)) return PortalActionResult.error("Du darfst dieses Portal nicht bearbeiten.");
-        Portal updated = portal.withTransferXpOrbs(!portal.transferXpOrbs());
-        saveUpdatedPortal(updated);
-        return PortalActionResult.ok("XP-Orb-Transfer: " + (updated.transferXpOrbs() ? "AN" : "AUS"));
-    }
-
-    // --- #9 Portal Groups / Channels & Presets ---
-
-    public PortalActionResult setChannel(UUID actor, String name, String channel) {
-        Portal portal = portalsByName.get(name);
-        if (portal == null) return PortalActionResult.error("Portal '" + name + "' wurde nicht gefunden.");
-        if (!portal.isOwnedBy(actor)) return PortalActionResult.error("Du darfst dieses Portal nicht bearbeiten.");
-        Portal updated = portal.withChannel(channel);
-        saveUpdatedPortal(updated);
-        return PortalActionResult.ok(updated.channel() == null ? "Kanal entfernt." : "Kanal auf '" + updated.channel() + "' gesetzt.");
-    }
-
-    public java.util.List<Portal> getPortalsByChannel(String channel) {
-        if (channel == null || channel.isBlank()) return java.util.List.of();
-        return portalsByName.values().stream()
-                .filter(p -> channel.equalsIgnoreCase(p.channel()))
-                .toList();
-    }
-
-    public PortalActionResult saveFilterPreset(UUID actor, String portalName, String presetName) {
-        Portal portal = portalsByName.get(portalName);
-        if (portal == null) return PortalActionResult.error("Portal '" + portalName + "' wurde nicht gefunden.");
-        if (!portal.isOwnedBy(actor)) return PortalActionResult.error("Du darfst dieses Portal nicht bearbeiten.");
-        if (!isValidPortalName(presetName)) return PortalActionResult.error("Ungültiger Preset-Name.");
-        de.eddi.transferItem.model.FilterPreset preset = new de.eddi.transferItem.model.FilterPreset(
-                presetName, portal.filterMode(), portal.itemFilter(), portal.tagFilters(), portal.matchNbt()
-        );
-        storage.getConfig().getFilterPresets().put(presetName, PortalConfig.FilterPresetEntry.fromFilterPreset(preset));
-        storage.save();
-        return PortalActionResult.ok("Filter-Preset '" + presetName + "' gespeichert.");
-    }
-
-    public PortalActionResult applyFilterPreset(UUID actor, String portalName, String presetName) {
-        Portal portal = portalsByName.get(portalName);
-        if (portal == null) return PortalActionResult.error("Portal '" + portalName + "' wurde nicht gefunden.");
-        if (!portal.isOwnedBy(actor)) return PortalActionResult.error("Du darfst dieses Portal nicht bearbeiten.");
-        PortalConfig.FilterPresetEntry entry = storage.getConfig().getFilterPresets().get(presetName);
-        if (entry == null) return PortalActionResult.error("Preset '" + presetName + "' wurde nicht gefunden.");
-        de.eddi.transferItem.model.FilterPreset preset = entry.toFilterPreset(presetName);
-        Portal updated = portal
-                .withFilterMode(preset.filterMode())
-                .withItemFilter(preset.itemFilter())
-                .withTagFilters(preset.tagFilters())
-                .withMatchNbt(preset.matchNbt());
-        saveUpdatedPortal(updated);
-        return PortalActionResult.ok("Filter-Preset '" + presetName + "' angewendet.");
-    }
-
-    public java.util.Set<String> getFilterPresetNames() {
-        ensureDefaultPresets();
-        return java.util.Set.copyOf(storage.getConfig().getFilterPresets().keySet());
-    }
-
-    private void ensureDefaultPresets() {
-        var presets = storage.getConfig().getFilterPresets();
-        int before = presets.size();
-        presets.putIfAbsent("erze", new PortalConfig.FilterPresetEntry(
-                FilterMode.WHITELIST.name(),
-                java.util.List.of("IRON_ORE", "DEEPSLATE_IRON_ORE", "GOLD_ORE", "DEEPSLATE_GOLD_ORE", "DIAMOND_ORE", "DEEPSLATE_DIAMOND_ORE", "COAL_ORE", "COPPER_ORE", "RAW_IRON", "RAW_GOLD", "RAW_COPPER", "DIAMOND"),
-                java.util.List.of(),
-                false
-        ));
-        presets.putIfAbsent("holz", new PortalConfig.FilterPresetEntry(
-                FilterMode.WHITELIST.name(),
-                java.util.List.of(),
-                java.util.List.of("minecraft:logs"),
-                false
-        ));
-        presets.putIfAbsent("nether_loot", new PortalConfig.FilterPresetEntry(
-                FilterMode.WHITELIST.name(),
-                java.util.List.of("NETHERRACK", "QUARTZ", "ANCIENT_DEBRIS", "BLAZE_ROD", "GOLD_NUGGET", "MAGMA_CREAM", "GHAST_TEAR"),
-                java.util.List.of(),
-                false
-        ));
-        presets.putIfAbsent("farm_food", new PortalConfig.FilterPresetEntry(
-                FilterMode.WHITELIST.name(),
-                java.util.List.of("WHEAT", "WHEAT_SEEDS", "CARROT", "POTATO", "BEETROOT", "SUGAR_CANE", "MELON_SLICE", "PUMPKIN", "BREAD", "COOKED_BEEF"),
-                java.util.List.of(),
-                false
-        ));
-        presets.putIfAbsent("redstone", new PortalConfig.FilterPresetEntry(
-                FilterMode.WHITELIST.name(),
-                java.util.List.of("REDSTONE", "REDSTONE_TORCH", "REPEATER", "COMPARATOR", "PISTON", "STICKY_PISTON", "HOPPER", "OBSERVER", "DISPENSER", "DROPPER"),
-                java.util.List.of(),
-                false
-        ));
-        presets.putIfAbsent("mob_loot", new PortalConfig.FilterPresetEntry(
-                FilterMode.WHITELIST.name(),
-                java.util.List.of("ROTTEN_FLESH", "BONE", "ARROW", "STRING", "SPIDER_EYE", "GUNPOWDER", "ENDER_PEARL", "SLIME_BALL"),
-                java.util.List.of(),
-                false
-        ));
-        presets.putIfAbsent("stein_bau", new PortalConfig.FilterPresetEntry(
-                FilterMode.WHITELIST.name(),
-                java.util.List.of("COBBLESTONE", "STONE", "DEEPSLATE", "COBBLED_DEEPSLATE", "ANDESITE", "DIORITE", "GRANITE", "TUFF", "SANDSTONE"),
-                java.util.List.of(),
-                false
-        ));
-        presets.putIfAbsent("end_loot", new PortalConfig.FilterPresetEntry(
-                FilterMode.WHITELIST.name(),
-                java.util.List.of("ENDER_PEARL", "CHORUS_FRUIT", "SHULKER_SHELL", "END_STONE", "ELYTRA"),
-                java.util.List.of(),
-                false
-        ));
-        if (presets.size() != before) {
-            storage.save();
-        }
-    }
-
-    public PortalActionResult addExtraTarget(UUID actor, String name, String world, de.eddi.transferItem.model.BlockPos pos, int weight) {
-        Portal portal = portalsByName.get(name);
-        if (portal == null) return PortalActionResult.error("Portal '" + name + "' wurde nicht gefunden.");
-        if (!portal.isOwnedBy(actor)) return PortalActionResult.error("Du darfst dieses Portal nicht bearbeiten.");
-        java.util.List<de.eddi.transferItem.model.PortalTarget> targets = new java.util.ArrayList<>(portal.extraTargets());
-        de.eddi.transferItem.model.PortalTarget newTarget = new de.eddi.transferItem.model.PortalTarget(world, pos, weight);
-        targets.add(newTarget);
-        Portal updated = portal.withExtraTargets(targets);
-        if (updated.routingMode() == de.eddi.transferItem.model.RoutingMode.SINGLE) {
-            updated = updated.withRoutingMode(weight > 1 ? de.eddi.transferItem.model.RoutingMode.WEIGHTED_ROUND_ROBIN : de.eddi.transferItem.model.RoutingMode.ROUND_ROBIN);
+        if (updated.routingMode() == RoutingMode.SINGLE) {
+            updated = updated.withRoutingMode(weight > 1 ? RoutingMode.WEIGHTED_ROUND_ROBIN : RoutingMode.ROUND_ROBIN);
         }
         saveUpdatedPortal(updated);
         return PortalActionResult.ok("Zusätzliches Ziel hinzugefügt (Gewicht: " + newTarget.weight() + ", Gesamt: " + targets.size() + ").");
     }
 
     public PortalActionResult removeExtraTarget(UUID actor, String name, int index) {
+        return removeExtraTarget(actor, false, name, index);
+    }
+
+    public PortalActionResult removeExtraTarget(UUID actor, boolean isAdmin, String name, int index) {
         Portal portal = portalsByName.get(name);
         if (portal == null) return PortalActionResult.error("Portal '" + name + "' wurde nicht gefunden.");
-        if (!portal.isOwnedBy(actor)) return PortalActionResult.error("Du darfst dieses Portal nicht bearbeiten.");
-        java.util.List<de.eddi.transferItem.model.PortalTarget> targets = new java.util.ArrayList<>(portal.extraTargets());
+        if (!portal.hasAccess(actor, isAdmin)) return PortalActionResult.error("Du darfst dieses Portal nicht bearbeiten.");
+        List<PortalTarget> targets = new ArrayList<>(portal.extraTargets());
         if (index < 0 || index >= targets.size()) {
             return PortalActionResult.error("Ungültiger Ziel-Index (0.." + Math.max(0, targets.size() - 1) + ").");
         }
@@ -652,19 +648,203 @@ public class PortalService {
         return PortalActionResult.ok("Extra-Ziel #" + index + " entfernt.");
     }
 
-    public PortalActionResult setGate(UUID actor, String name, String world, de.eddi.transferItem.model.BlockPos pos) {
+    public PortalActionResult clearExtraTargets(UUID actor, String name) {
+        return clearExtraTargets(actor, false, name);
+    }
+
+    public PortalActionResult clearExtraTargets(UUID actor, boolean isAdmin, String name) {
         Portal portal = portalsByName.get(name);
         if (portal == null) return PortalActionResult.error("Portal '" + name + "' wurde nicht gefunden.");
-        if (!portal.isOwnedBy(actor)) return PortalActionResult.error("Du darfst dieses Portal nicht bearbeiten.");
+        if (!portal.hasAccess(actor, isAdmin)) return PortalActionResult.error("Du darfst dieses Portal nicht bearbeiten.");
+        Portal updated = portal.withExtraTargets(List.of())
+                .withRoutingMode(RoutingMode.SINGLE);
+        saveUpdatedPortal(updated);
+        return PortalActionResult.ok("Alle Extra-Ziele entfernt.");
+    }
+
+    public PortalActionResult setRoutingMode(UUID actor, String name, RoutingMode mode) {
+        return setRoutingMode(actor, false, name, mode);
+    }
+
+    public PortalActionResult setRoutingMode(UUID actor, boolean isAdmin, String name, RoutingMode mode) {
+        Portal portal = portalsByName.get(name);
+        if (portal == null) return PortalActionResult.error("Portal '" + name + "' wurde nicht gefunden.");
+        if (!portal.hasAccess(actor, isAdmin)) return PortalActionResult.error("Du darfst dieses Portal nicht bearbeiten.");
+        Portal updated = portal.withRoutingMode(mode);
+        saveUpdatedPortal(updated);
+        return PortalActionResult.ok("Routing-Modus auf " + mode.name() + " gesetzt.");
+    }
+
+    // --- #6 Entity Transfer ---
+
+    public PortalActionResult toggleMinecarts(UUID actor, String name) {
+        return toggleMinecarts(actor, false, name);
+    }
+
+    public PortalActionResult toggleMinecarts(UUID actor, boolean isAdmin, String name) {
+        Portal portal = portalsByName.get(name);
+        if (portal == null) return PortalActionResult.error("Portal '" + name + "' wurde nicht gefunden.");
+        if (!portal.hasAccess(actor, isAdmin)) return PortalActionResult.error("Du darfst dieses Portal nicht bearbeiten.");
+        Portal updated = portal.withTransferMinecarts(!portal.transferMinecarts());
+        saveUpdatedPortal(updated);
+        return PortalActionResult.ok("Minecart-Transfer: " + (updated.transferMinecarts() ? "AN" : "AUS"));
+    }
+
+    public PortalActionResult toggleXpOrbs(UUID actor, String name) {
+        return toggleXpOrbs(actor, false, name);
+    }
+
+    public PortalActionResult toggleXpOrbs(UUID actor, boolean isAdmin, String name) {
+        Portal portal = portalsByName.get(name);
+        if (portal == null) return PortalActionResult.error("Portal '" + name + "' wurde nicht gefunden.");
+        if (!portal.hasAccess(actor, isAdmin)) return PortalActionResult.error("Du darfst dieses Portal nicht bearbeiten.");
+        Portal updated = portal.withTransferXpOrbs(!portal.transferXpOrbs());
+        saveUpdatedPortal(updated);
+        return PortalActionResult.ok("XP-Orb-Transfer: " + (updated.transferXpOrbs() ? "AN" : "AUS"));
+    }
+
+    // --- #9 Portal Groups / Channels & Presets ---
+
+    public PortalActionResult setChannel(UUID actor, String name, String channel) {
+        return setChannel(actor, false, name, channel);
+    }
+
+    public PortalActionResult setChannel(UUID actor, boolean isAdmin, String name, String channel) {
+        Portal portal = portalsByName.get(name);
+        if (portal == null) return PortalActionResult.error("Portal '" + name + "' wurde nicht gefunden.");
+        if (!portal.hasAccess(actor, isAdmin)) return PortalActionResult.error("Du darfst dieses Portal nicht bearbeiten.");
+        Portal updated = portal.withChannel(channel);
+        saveUpdatedPortal(updated);
+        return PortalActionResult.ok(updated.channel() == null ? "Kanal entfernt." : "Kanal auf '" + updated.channel() + "' gesetzt.");
+    }
+
+    public List<Portal> getPortalsByChannel(String channel) {
+        if (channel == null || channel.isBlank()) return List.of();
+        return portalsByName.values().stream()
+                .filter(p -> channel.equalsIgnoreCase(p.channel()))
+                .toList();
+    }
+
+    public PortalActionResult saveFilterPreset(UUID actor, String portalName, String presetName) {
+        return saveFilterPreset(actor, false, portalName, presetName);
+    }
+
+    public PortalActionResult saveFilterPreset(UUID actor, boolean isAdmin, String portalName, String presetName) {
+        Portal portal = portalsByName.get(portalName);
+        if (portal == null) return PortalActionResult.error("Portal '" + portalName + "' wurde nicht gefunden.");
+        if (!portal.hasAccess(actor, isAdmin)) return PortalActionResult.error("Du darfst dieses Portal nicht bearbeiten.");
+        if (!isValidPortalName(presetName)) return PortalActionResult.error("Ungültiger Preset-Name.");
+        FilterPreset preset = new FilterPreset(
+                presetName, portal.filterMode(), portal.itemFilter(), portal.tagFilters(), portal.nbtFilters(), portal.matchNbt()
+        );
+        storage.getConfig().getFilterPresets().put(presetName, PortalConfig.FilterPresetEntry.fromFilterPreset(preset));
+        storage.save();
+        return PortalActionResult.ok("Filter-Preset '" + presetName + "' gespeichert.");
+    }
+
+    public PortalActionResult applyFilterPreset(UUID actor, String portalName, String presetName) {
+        return applyFilterPreset(actor, false, portalName, presetName);
+    }
+
+    public PortalActionResult applyFilterPreset(UUID actor, boolean isAdmin, String portalName, String presetName) {
+        Portal portal = portalsByName.get(portalName);
+        if (portal == null) return PortalActionResult.error("Portal '" + portalName + "' wurde nicht gefunden.");
+        if (!portal.hasAccess(actor, isAdmin)) return PortalActionResult.error("Du darfst dieses Portal nicht bearbeiten.");
+        PortalConfig.FilterPresetEntry entry = storage.getConfig().getFilterPresets().get(presetName);
+        if (entry == null) return PortalActionResult.error("Preset '" + presetName + "' wurde nicht gefunden.");
+        FilterPreset preset = entry.toFilterPreset(presetName);
+        Portal updated = portal
+                .withFilterMode(preset.filterMode())
+                .withItemFilter(preset.itemFilter())
+                .withTagFilters(preset.tagFilters())
+                .withNbtFilters(preset.nbtFilters())
+                .withMatchNbt(preset.matchNbt());
+        saveUpdatedPortal(updated);
+        return PortalActionResult.ok("Filter-Preset '" + presetName + "' angewendet.");
+    }
+
+    public Set<String> getFilterPresetNames() {
+        ensureDefaultPresets();
+        return Set.copyOf(storage.getConfig().getFilterPresets().keySet());
+    }
+
+    private void ensureDefaultPresets() {
+        var presets = storage.getConfig().getFilterPresets();
+        int before = presets.size();
+        presets.putIfAbsent("erze", new PortalConfig.FilterPresetEntry(
+                FilterMode.WHITELIST.name(),
+                List.of("IRON_ORE", "DEEPSLATE_IRON_ORE", "GOLD_ORE", "DEEPSLATE_GOLD_ORE", "DIAMOND_ORE", "DEEPSLATE_DIAMOND_ORE", "COAL_ORE", "COPPER_ORE", "RAW_IRON", "RAW_GOLD", "RAW_COPPER", "DIAMOND"),
+                List.of(),
+                false
+        ));
+        presets.putIfAbsent("holz", new PortalConfig.FilterPresetEntry(
+                FilterMode.WHITELIST.name(),
+                List.of(),
+                List.of("minecraft:logs"),
+                false
+        ));
+        presets.putIfAbsent("nether_loot", new PortalConfig.FilterPresetEntry(
+                FilterMode.WHITELIST.name(),
+                List.of("NETHERRACK", "QUARTZ", "ANCIENT_DEBRIS", "BLAZE_ROD", "GOLD_NUGGET", "MAGMA_CREAM", "GHAST_TEAR"),
+                List.of(),
+                false
+        ));
+        presets.putIfAbsent("farm_food", new PortalConfig.FilterPresetEntry(
+                FilterMode.WHITELIST.name(),
+                List.of("WHEAT", "WHEAT_SEEDS", "CARROT", "POTATO", "BEETROOT", "SUGAR_CANE", "MELON_SLICE", "PUMPKIN", "BREAD", "COOKED_BEEF"),
+                List.of(),
+                false
+        ));
+        presets.putIfAbsent("redstone", new PortalConfig.FilterPresetEntry(
+                FilterMode.WHITELIST.name(),
+                List.of("REDSTONE", "REDSTONE_TORCH", "REPEATER", "COMPARATOR", "PISTON", "STICKY_PISTON", "HOPPER", "OBSERVER", "DISPENSER", "DROPPER"),
+                List.of(),
+                false
+        ));
+        presets.putIfAbsent("mob_loot", new PortalConfig.FilterPresetEntry(
+                FilterMode.WHITELIST.name(),
+                List.of("ROTTEN_FLESH", "BONE", "ARROW", "STRING", "SPIDER_EYE", "GUNPOWDER", "ENDER_PEARL", "SLIME_BALL"),
+                List.of(),
+                false
+        ));
+        presets.putIfAbsent("stein_bau", new PortalConfig.FilterPresetEntry(
+                FilterMode.WHITELIST.name(),
+                List.of("COBBLESTONE", "STONE", "DEEPSLATE", "COBBLED_DEEPSLATE", "ANDESITE", "DIORITE", "GRANITE", "TUFF", "SANDSTONE"),
+                List.of(),
+                false
+        ));
+        presets.putIfAbsent("end_loot", new PortalConfig.FilterPresetEntry(
+                FilterMode.WHITELIST.name(),
+                List.of("ENDER_PEARL", "CHORUS_FRUIT", "SHULKER_SHELL", "END_STONE", "ELYTRA"),
+                List.of(),
+                false
+        ));
+        if (presets.size() != before) {
+            storage.save();
+        }
+    }
+
+    public PortalActionResult setGate(UUID actor, String name, String world, BlockPos pos) {
+        return setGate(actor, false, name, world, pos);
+    }
+
+    public PortalActionResult setGate(UUID actor, boolean isAdmin, String name, String world, BlockPos pos) {
+        Portal portal = portalsByName.get(name);
+        if (portal == null) return PortalActionResult.error("Portal '" + name + "' wurde nicht gefunden.");
+        if (!portal.hasAccess(actor, isAdmin)) return PortalActionResult.error("Du darfst dieses Portal nicht bearbeiten.");
         Portal updated = portal.withGate(world, pos);
         saveUpdatedPortal(updated);
         return PortalActionResult.ok("Redstone-Gate auf " + pos + " (" + world + ") gesetzt.");
     }
 
     public PortalActionResult clearGate(UUID actor, String name) {
+        return clearGate(actor, false, name);
+    }
+
+    public PortalActionResult clearGate(UUID actor, boolean isAdmin, String name) {
         Portal portal = portalsByName.get(name);
         if (portal == null) return PortalActionResult.error("Portal '" + name + "' wurde nicht gefunden.");
-        if (!portal.isOwnedBy(actor)) return PortalActionResult.error("Du darfst dieses Portal nicht bearbeiten.");
+        if (!portal.hasAccess(actor, isAdmin)) return PortalActionResult.error("Du darfst dieses Portal nicht bearbeiten.");
         Portal updated = portal.withGate(null, null);
         saveUpdatedPortal(updated);
         return PortalActionResult.ok("Redstone-Gate entfernt.");
