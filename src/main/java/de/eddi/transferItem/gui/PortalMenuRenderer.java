@@ -65,6 +65,10 @@ public class PortalMenuRenderer {
         this.setupService = setupService;
     }
 
+    public static boolean isAdmin(Player player) {
+        return player != null && player.hasPermission(ADMIN_PERMISSION);
+    }
+
     public void openPortalList(Player player) {
         openPortalList(player, "ALL");
     }
