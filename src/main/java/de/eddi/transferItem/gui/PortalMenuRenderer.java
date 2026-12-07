@@ -92,6 +92,9 @@ public class PortalMenuRenderer {
             case "ACTIVE" -> allPlayerPortals.stream().filter(Portal::enabled).toList();
             case "PAUSED" -> allPlayerPortals.stream().filter(p -> !p.enabled()).toList();
             case "CHANNEL" -> allPlayerPortals.stream().filter(p -> p.channel() != null).toList();
+            case "SERVER" -> portalService.getAllPortals().stream()
+                    .sorted((a, b) -> a.name().compareToIgnoreCase(b.name()))
+                    .toList();
             default -> allPlayerPortals;
         };
 
