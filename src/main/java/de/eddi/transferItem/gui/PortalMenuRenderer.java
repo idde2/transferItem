@@ -376,6 +376,7 @@ public class PortalMenuRenderer {
             inventory.setItem(slot++, createItem(
                     mat,
                     text(mat.name(), NamedTextColor.AQUA),
+                    text("Material-Filter", NamedTextColor.GRAY),
                     text("Klicken zum Entfernen", NamedTextColor.RED)
             ));
         }
