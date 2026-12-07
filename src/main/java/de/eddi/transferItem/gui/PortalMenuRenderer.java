@@ -248,7 +248,8 @@ public class PortalMenuRenderer {
         inventory.setItem(EDIT_FILTER_ITEMS_SLOT, createItem(
                 Material.CHEST_MINECART,
                 text("Item-Filter bearbeiten", NamedTextColor.GOLD),
-                text("Items per Klick hinzufügen/entfernen", NamedTextColor.GRAY)
+                text("Materialien: " + portal.itemFilter().size() + " | NBT: " + portal.nbtFilters().size() + " | Tags: " + portal.tagFilters().size(), NamedTextColor.GRAY),
+                text("Items per Klick hinzufügen/entfernen", NamedTextColor.DARK_GRAY)
         ));
 
         inventory.setItem(28, createItem(
