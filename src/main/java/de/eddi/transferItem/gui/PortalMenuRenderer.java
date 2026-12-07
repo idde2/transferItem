@@ -381,6 +381,28 @@ public class PortalMenuRenderer {
             ));
         }
 
+        for (String encodedNbt : portal.nbtFilters()) {
+            if (slot >= 54) {
+                break;
+            }
+            ItemStack decoded = Portal.decodeItemStack(encodedNbt);
+            if (decoded == null) {
+                continue;
+            }
+            ItemMeta meta = decoded.getItemMeta();
+            if (meta != null) {
+                List<Component> lore = meta.hasLore() && meta.lore() != null
+                        ? new ArrayList<>(meta.lore())
+                        : new ArrayList<>();
+                lore.add(text("Exakter NBT/Component-Filter", NamedTextColor.LIGHT_PURPLE));
+                lore.add(text("Klicken zum Entfernen", NamedTextColor.RED));
+                meta.lore(lore);
+                decoded.setItemMeta(meta);
+            }
+            holder.bindNbtFilterSlot(slot, encodedNbt);
+            inventory.setItem(slot++, decoded);
+        }
+
         player.openInventory(inventory);
     }
 
