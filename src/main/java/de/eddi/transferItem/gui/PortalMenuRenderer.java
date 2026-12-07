@@ -116,7 +116,7 @@ public class PortalMenuRenderer {
 
         if (playerPortals.isEmpty()) {
             inventory.setItem(22, createItem(
-                    Material.GRAY_STAINED_GLASS_PANE,
+                    Material.PAPER,
                     text("Keine Portale", NamedTextColor.GRAY),
                     text("Erstelle ein Portal mit /createportal", NamedTextColor.RED)
             ));
