@@ -22,9 +22,10 @@ import java.util.Locale;
 public class PortalTabCompleter implements TabCompleter {
 
     private static final List<String> SUBCOMMANDS = List.of(
-            "gui", "create", "list", "info", "delete", "modify", "preview", "preset", "monitor", "reload", "channel");
+            "gui", "create", "list", "info", "delete", "clone", "modify", "preview", "preset", "monitor", "stats", "reload", "channel");
     private static final List<String> MODIFY_MODES = List.of(
-            "setpos1", "setpos2", "rename", "bounds", "toggle", "filter", "target", "channel", "gate");
+            "setpos1", "setpos2", "rename", "bounds", "toggle", "filter", "target", "channel", "gate",
+            "overflow", "ratelimit", "trust", "untrust", "durability", "enchanted", "regex");
     private static final List<String> TOGGLE_FLAGS = List.of(
             "enabled", "items", "redstone", "bidirectional", "minecarts", "xporbs", "nbt");
     private static final List<String> FILTER_ACTIONS = List.of(
@@ -82,7 +83,7 @@ public class PortalTabCompleter implements TabCompleter {
                     StringUtil.copyPartialMatches(current, List.of("all"), suggestions);
                 }
             }
-            case "info", "delete" -> {
+            case "info", "delete", "clone" -> {
                 if (args.length == 2) {
                     StringUtil.copyPartialMatches(current, portalNames, suggestions);
                 }
@@ -151,6 +152,29 @@ public class PortalTabCompleter implements TabCompleter {
         }
         if (mode.equals("channel") && args.length == 4) {
             StringUtil.copyPartialMatches(current, List.of("none"), suggestions);
+            return;
+        }
+        if (mode.equals("overflow") && args.length == 4) {
+            StringUtil.copyPartialMatches(current, List.of("wait", "drop", "trash"), suggestions);
+            return;
+        }
+        if (mode.equals("durability") && args.length == 4) {
+            StringUtil.copyPartialMatches(current, List.of("any", "full_only", "damaged_only"), suggestions);
+            return;
+        }
+        if (mode.equals("ratelimit") && args.length == 4) {
+            StringUtil.copyPartialMatches(current, List.of("0", "1", "8", "16", "64"), suggestions);
+            return;
+        }
+        if (mode.equals("regex") && args.length == 4) {
+            StringUtil.copyPartialMatches(current, List.of("clear"), suggestions);
+            return;
+        }
+        if ((mode.equals("trust") || mode.equals("untrust")) && args.length == 4) {
+            List<String> onlineNames = org.bukkit.Bukkit.getOnlinePlayers().stream()
+                    .map(Player::getName)
+                    .toList();
+            StringUtil.copyPartialMatches(current, onlineNames, suggestions);
             return;
         }
         boolean isSinglePos = (mode.equals("setpos1") || mode.equals("setpos2")) && args.length >= 4

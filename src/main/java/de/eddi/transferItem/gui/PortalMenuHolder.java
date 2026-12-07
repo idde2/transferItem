@@ -18,22 +18,50 @@ public class PortalMenuHolder implements InventoryHolder {
         DETAIL,
         EDIT,
         FILTER,
-        PRESETS
+        PRESETS,
+        TARGETS
+    }
+
+    public enum SortMode {
+        NAME,
+        STATUS,
+        TRANSFERS,
+        WORLD;
+
+        public SortMode next() {
+            SortMode[] values = values();
+            return values[(ordinal() + 1) % values.length];
+        }
     }
 
     private final MenuType menuType;
     private final String portalName;
+    private final String listFilter;
+    private final SortMode sortMode;
+    private final int page;
     private final Map<Integer, String> slotToPortal = new HashMap<>();
     private final Map<Integer, String> slotToNbtFilter = new HashMap<>();
+    private final Map<Integer, Integer> slotToTargetIndex = new HashMap<>();
     private Inventory inventory;
 
     public PortalMenuHolder(MenuType menuType, String portalName) {
+        this(menuType, portalName, "ALL", SortMode.NAME, 0);
+    }
+
+    public PortalMenuHolder(MenuType menuType, String portalName, String listFilter, SortMode sortMode, int page) {
         this.menuType = menuType;
         this.portalName = portalName;
+        this.listFilter = listFilter != null ? listFilter : "ALL";
+        this.sortMode = sortMode != null ? sortMode : SortMode.NAME;
+        this.page = Math.max(0, page);
     }
 
     public static PortalMenuHolder listMenu() {
-        return new PortalMenuHolder(MenuType.LIST, null);
+        return new PortalMenuHolder(MenuType.LIST, null, "ALL", SortMode.NAME, 0);
+    }
+
+    public static PortalMenuHolder listMenu(String filter, SortMode sortMode, int page) {
+        return new PortalMenuHolder(MenuType.LIST, null, filter, sortMode, page);
     }
 
     public static PortalMenuHolder detailMenu(String portalName) {
@@ -50,6 +78,10 @@ public class PortalMenuHolder implements InventoryHolder {
 
     public static PortalMenuHolder presetsMenu(String portalName) {
         return new PortalMenuHolder(MenuType.PRESETS, portalName);
+    }
+
+    public static PortalMenuHolder targetsMenu(String portalName) {
+        return new PortalMenuHolder(MenuType.TARGETS, portalName);
     }
 
     public void setInventory(Inventory inventory) {
@@ -69,6 +101,18 @@ public class PortalMenuHolder implements InventoryHolder {
         return Optional.ofNullable(portalName);
     }
 
+    public String getListFilter() {
+        return listFilter;
+    }
+
+    public SortMode getSortMode() {
+        return sortMode;
+    }
+
+    public int getPage() {
+        return page;
+    }
+
     public void bindPortalSlot(int slot, String name) {
         slotToPortal.put(slot, name);
     }
@@ -84,5 +128,12 @@ public class PortalMenuHolder implements InventoryHolder {
     public Optional<String> getNbtFilterAtSlot(int slot) {
         return Optional.ofNullable(slotToNbtFilter.get(slot));
     }
-}
 
+    public void bindTargetSlot(int slot, int targetIndex) {
+        slotToTargetIndex.put(slot, targetIndex);
+    }
+
+    public Optional<Integer> getTargetIndexAtSlot(int slot) {
+        return Optional.ofNullable(slotToTargetIndex.get(slot));
+    }
+}

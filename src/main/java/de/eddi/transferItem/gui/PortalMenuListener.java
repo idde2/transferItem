@@ -54,7 +54,7 @@ public class PortalMenuListener implements Listener {
         if (holder.getMenuType() == PortalMenuHolder.MenuType.FILTER) {
             boolean clickedTop = event.getClickedInventory() == event.getInventory();
             holder.getPortalName().ifPresent(name ->
-                    handleFilterClick(player, holder, name, slot, clickedTop, event.isShiftClick(), event.getCurrentItem()));
+                    handleFilterClick(player, holder, name, slot, clickedTop, event.isShiftClick(), event.isRightClick(), event.getCurrentItem()));
             return;
         }
 
@@ -65,8 +65,9 @@ public class PortalMenuListener implements Listener {
         switch (holder.getMenuType()) {
             case LIST -> handleListClick(player, holder, slot);
             case DETAIL -> holder.getPortalName().ifPresent(name -> handleDetailClick(player, name, slot));
-            case EDIT -> holder.getPortalName().ifPresent(name -> handleEditClick(player, name, slot));
+            case EDIT -> holder.getPortalName().ifPresent(name -> handleEditClick(player, name, slot, event.isRightClick(), event.isShiftClick()));
             case PRESETS -> holder.getPortalName().ifPresent(name -> handlePresetsClick(player, name, slot, event.getCurrentItem()));
+            case TARGETS -> holder.getPortalName().ifPresent(name -> handleTargetsClick(player, holder, name, slot, event.isRightClick(), event.isShiftClick()));
             case FILTER -> { }
         }
     }
@@ -76,21 +77,29 @@ public class PortalMenuListener implements Listener {
             player.closeInventory();
             return;
         }
+        if (slot == PortalMenuRenderer.LIST_PREV_PAGE_SLOT) {
+            renderer.openPortalList(player, holder.getListFilter(), holder.getSortMode(), Math.max(0, holder.getPage() - 1));
+            return;
+        }
+        if (slot == PortalMenuRenderer.LIST_NEXT_PAGE_SLOT) {
+            renderer.openPortalList(player, holder.getListFilter(), holder.getSortMode(), holder.getPage() + 1);
+            return;
+        }
+        if (slot == PortalMenuRenderer.LIST_SORT_SLOT) {
+            renderer.openPortalList(player, holder.getListFilter(), holder.getSortMode().next(), 0);
+            return;
+        }
         if (slot == PortalMenuRenderer.LIST_FILTER_SLOT) {
-            String title = PlainTextComponentSerializer.plainText()
-                    .serialize(player.getOpenInventory().title());
             boolean isAdmin = PortalMenuRenderer.isAdmin(player);
-            String next = "ACTIVE";
-            if (title.contains("[ACTIVE]")) {
-                next = "PAUSED";
-            } else if (title.contains("[PAUSED]")) {
-                next = "CHANNEL";
-            } else if (title.contains("[CHANNEL]")) {
-                next = isAdmin ? "SERVER" : "ALL";
-            } else if (title.contains("[SERVER]")) {
-                next = "ALL";
-            }
-            renderer.openPortalList(player, next);
+            String current = holder.getListFilter();
+            String next = switch (current) {
+                case "ALL" -> "ACTIVE";
+                case "ACTIVE" -> "PAUSED";
+                case "PAUSED" -> "CHANNEL";
+                case "CHANNEL" -> isAdmin ? "SERVER" : "ALL";
+                default -> "ALL";
+            };
+            renderer.openPortalList(player, next, holder.getSortMode(), 0);
             return;
         }
         holder.getPortalAtSlot(slot).ifPresent(portalName -> renderer.openPortalDetail(player, portalName));
@@ -101,6 +110,14 @@ public class PortalMenuListener implements Listener {
             renderer.openPortalEdit(player, portalName);
             return;
         }
+        if (slot == PortalMenuRenderer.PRESETS_EXPORT_SLOT) {
+            renderer.sendPresetExportInChat(player);
+            return;
+        }
+        if (slot == PortalMenuRenderer.PRESETS_IMPORT_SLOT) {
+            renderer.promptPresetImportInChat(player);
+            return;
+        }
         if (clicked != null && clicked.getType() == Material.ENCHANTED_BOOK && clicked.hasItemMeta() && clicked.getItemMeta().hasDisplayName()) {
             String presetName = PlainTextComponentSerializer.plainText()
                     .serialize(clicked.getItemMeta().displayName());
@@ -108,6 +125,42 @@ public class PortalMenuListener implements Listener {
             CommandMessages.sendResult(player, portalService.applyFilterPreset(player.getUniqueId(), isAdmin, portalName, presetName));
             renderer.openPortalEdit(player, portalName);
         }
+    }
+
+    private void handleTargetsClick(Player player, PortalMenuHolder holder, String portalName, int slot, boolean rightClick, boolean shiftClick) {
+        boolean isAdmin = PortalMenuRenderer.isAdmin(player);
+        if (slot == PortalMenuRenderer.TARGETS_BACK_SLOT) {
+            renderer.openPortalEdit(player, portalName);
+            return;
+        }
+        if (slot == PortalMenuRenderer.TARGETS_ADD_SLOT) {
+            Block target = player.getTargetBlockExact(10);
+            if (target == null) {
+                target = player.getLocation().getBlock();
+            }
+            BlockPos pos = new BlockPos(target.getX(), target.getY(), target.getZ());
+            CommandMessages.sendResult(player, portalService.addExtraTarget(player.getUniqueId(), isAdmin, portalName, target.getWorld().getName(), pos, 1));
+            renderer.openPortalTargets(player, portalName);
+            return;
+        }
+        holder.getTargetIndexAtSlot(slot).ifPresent(index -> portalService.getPortal(portalName).ifPresent(portal -> {
+            if (index < 0 || index >= portal.extraTargets().size()) {
+                return;
+            }
+            PortalActionResult result;
+            if (rightClick && shiftClick) {
+                result = portalService.removeExtraTarget(player.getUniqueId(), isAdmin, portalName, index);
+            } else {
+                int currentWeight = portal.extraTargets().get(index).weight();
+                int nextWeight = rightClick ? Math.max(1, currentWeight - 1) : currentWeight + 1;
+                result = portalService.updateExtraTargetWeight(player.getUniqueId(), isAdmin, portalName, index, nextWeight);
+            }
+            CommandMessages.sendResult(player, result);
+            if (result.success()) {
+                player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.8f, 1.2f);
+                renderer.openPortalTargets(player, portalName);
+            }
+        }));
     }
 
     private void handleDetailClick(Player player, String portalName, int slot) {
@@ -126,13 +179,14 @@ public class PortalMenuListener implements Listener {
                                 () -> CommandMessages.sendError(player, "Portal '" + portalName + "' wurde nicht gefunden oder gehört dir nicht.")
                         );
             }
+            case PortalMenuRenderer.DETAIL_CLONE_SLOT -> renderer.promptCloneInChat(player, portalName);
             case PortalMenuRenderer.DETAIL_EDIT_SLOT -> renderer.openPortalEdit(player, portalName);
             case PortalMenuRenderer.DETAIL_DELETE_SLOT -> deleteAndReturn(player, portalName);
             default -> { }
         }
     }
 
-    private void handleEditClick(Player player, String portalName, int slot) {
+    private void handleEditClick(Player player, String portalName, int slot, boolean rightClick, boolean shiftClick) {
         boolean isAdmin = PortalMenuRenderer.isAdmin(player);
         switch (slot) {
             case PortalMenuRenderer.EDIT_BACK_SLOT -> renderer.openPortalDetail(player, portalName);
@@ -224,6 +278,21 @@ public class PortalMenuListener implements Listener {
             }
             case PortalMenuRenderer.EDIT_CLEAR_TARGETS_SLOT ->
                     toggleAndRefresh(player, portalName, portalService.clearExtraTargets(player.getUniqueId(), isAdmin, portalName));
+            case PortalMenuRenderer.EDIT_OVERFLOW_SLOT -> portalService.getPortal(portalName).ifPresent(p ->
+                    toggleAndRefresh(player, portalName, portalService.setOverflowMode(player.getUniqueId(), isAdmin, portalName, p.overflowMode().next())));
+            case PortalMenuRenderer.EDIT_CYCLE_LIMIT_SLOT -> portalService.getPortal(portalName).ifPresent(p -> {
+                int current = p.maxItemsPerCycle();
+                int next;
+                if (rightClick) {
+                    next = shiftClick ? 0 : Math.max(0, current - 1);
+                } else {
+                    next = current + (shiftClick ? 16 : 1);
+                }
+                toggleAndRefresh(player, portalName, portalService.setMaxItemsPerCycle(player.getUniqueId(), isAdmin, portalName, next));
+            });
+            case PortalMenuRenderer.EDIT_TRUSTED_SLOT -> renderer.promptTrustInChat(player, portalName);
+            case PortalMenuRenderer.EDIT_MANAGE_TARGETS_SLOT -> renderer.openPortalTargets(player, portalName);
+            case PortalMenuRenderer.EDIT_CLONE_SLOT -> renderer.promptCloneInChat(player, portalName);
             default -> { }
         }
     }
@@ -235,6 +304,7 @@ public class PortalMenuListener implements Listener {
             int slot,
             boolean clickedTop,
             boolean shiftClick,
+            boolean rightClick,
             ItemStack clickedItem
     ) {
         boolean isAdmin = PortalMenuRenderer.isAdmin(player);
@@ -260,6 +330,34 @@ public class PortalMenuListener implements Listener {
                 if (result.success()) {
                     player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.8f, 1.2f);
                     renderer.openPortalFilter(player, portalName);
+                }
+            }
+            case PortalMenuRenderer.FILTER_DURABILITY_SLOT -> portalService.getPortal(portalName).ifPresent(p -> {
+                PortalActionResult result = portalService.setDurabilityFilter(player.getUniqueId(), isAdmin, portalName, p.durabilityFilter().next());
+                CommandMessages.sendResult(player, result);
+                if (result.success()) {
+                    player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.8f, 1.2f);
+                    renderer.openPortalFilter(player, portalName);
+                }
+            });
+            case PortalMenuRenderer.FILTER_ENCHANTED_SLOT -> {
+                PortalActionResult result = portalService.toggleRequireEnchanted(player.getUniqueId(), isAdmin, portalName);
+                CommandMessages.sendResult(player, result);
+                if (result.success()) {
+                    player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.8f, 1.2f);
+                    renderer.openPortalFilter(player, portalName);
+                }
+            }
+            case PortalMenuRenderer.FILTER_REGEX_SLOT -> {
+                if (rightClick) {
+                    PortalActionResult result = portalService.setNameLoreRegex(player.getUniqueId(), isAdmin, portalName, null);
+                    CommandMessages.sendResult(player, result);
+                    if (result.success()) {
+                        player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.8f, 1.0f);
+                        renderer.openPortalFilter(player, portalName);
+                    }
+                } else {
+                    renderer.promptRegexInChat(player, portalName);
                 }
             }
             case PortalMenuRenderer.FILTER_CLEAR_SLOT -> {

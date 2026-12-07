@@ -12,7 +12,9 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -75,11 +77,41 @@ public class JsonPortalStorage implements PortalStorage {
     private synchronized void writeSnapshot(String json) {
         try {
             Files.createDirectories(configPath.getParent());
+            createBackupIfNeeded();
             Path tempPath = configPath.resolveSibling(configPath.getFileName() + ".tmp");
             Files.writeString(tempPath, json, StandardCharsets.UTF_8);
             Files.move(tempPath, configPath, StandardCopyOption.REPLACE_EXISTING);
         } catch (IOException e) {
             plugin.getLogger().log(Level.SEVERE, "Konnte JSON-Config nicht speichern: " + configPath, e);
+        }
+    }
+
+    private void createBackupIfNeeded() {
+        if (Files.notExists(configPath)) {
+            return;
+        }
+        try {
+            Path backupDir = configPath.getParent().resolve("backups");
+            Files.createDirectories(backupDir);
+            Path dailyBackup = backupDir.resolve("data-" + LocalDate.now() + ".json");
+            if (Files.notExists(dailyBackup)) {
+                Files.copy(configPath, dailyBackup, StandardCopyOption.REPLACE_EXISTING);
+                pruneOldBackups(backupDir, 7);
+            }
+        } catch (IOException e) {
+            plugin.getLogger().log(Level.WARNING, "Konnte Backup nicht erstellen: " + configPath, e);
+        }
+    }
+
+    private static void pruneOldBackups(Path backupDir, int maxKeep) throws IOException {
+        try (var stream = Files.list(backupDir)) {
+            List<Path> backups = stream
+                    .filter(p -> p.getFileName().toString().startsWith("data-") && p.getFileName().toString().endsWith(".json"))
+                    .sorted(Comparator.comparing((Path p) -> p.getFileName().toString()).reversed())
+                    .toList();
+            for (int i = maxKeep; i < backups.size(); i++) {
+                Files.deleteIfExists(backups.get(i));
+            }
         }
     }
 

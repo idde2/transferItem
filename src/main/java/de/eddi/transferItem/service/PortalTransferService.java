@@ -1,6 +1,8 @@
 package de.eddi.transferItem.service;
 
+import de.eddi.transferItem.event.PortalTransferItemEvent;
 import de.eddi.transferItem.model.BlockPos;
+import de.eddi.transferItem.model.OverflowMode;
 import de.eddi.transferItem.model.Portal;
 import de.eddi.transferItem.model.PortalTarget;
 import de.eddi.transferItem.model.RoutingMode;
@@ -26,6 +28,8 @@ import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockRedstoneEvent;
 import org.bukkit.event.entity.ItemSpawnEvent;
 import org.bukkit.event.inventory.InventoryMoveItemEvent;
+import org.bukkit.inventory.BrewerInventory;
+import org.bukkit.inventory.FurnaceInventory;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.persistence.PersistentDataType;
@@ -53,12 +57,14 @@ public class PortalTransferService implements Listener {
     private static final long CHUNK_KEEP_ALIVE_MS = 16_000L;
     private static final long ITEM_COOLDOWN_MS = 1_500L;
     private static final long IDLE_SLEEP_MS = 500L;
+    private static final long STATS_FLUSH_INTERVAL_MS = 30_000L;
     private static final BlockFace[] ADJACENT_FACES = {
             BlockFace.NORTH, BlockFace.SOUTH, BlockFace.EAST, BlockFace.WEST, BlockFace.UP, BlockFace.DOWN
     };
 
     private final Plugin plugin;
     private final PortalService portalService;
+    private final RegionProtectionService regionProtectionService;
     private final NamespacedKey itemCooldownKey;
     private final Map<String, Map<BlockKey, Integer>> activeRedstoneTargets = new HashMap<>();
     private final Map<String, RedstoneDirection> activeRedstoneDirection = new HashMap<>();
@@ -69,12 +75,26 @@ public class PortalTransferService implements Listener {
     private final Map<String, Long> portalSleepUntil = new HashMap<>();
     private long lastTickDurationNanos = 0L;
     private long totalChunkLoads = 0L;
+    private long lastStatsFlushMs = System.currentTimeMillis();
     private BukkitTask transferTask;
 
     public PortalTransferService(Plugin plugin, PortalService portalService) {
+        this(plugin, portalService, new RegionProtectionService());
+    }
+
+    public PortalTransferService(Plugin plugin, PortalService portalService, RegionProtectionService regionProtectionService) {
         this.plugin = plugin;
         this.portalService = portalService;
+        this.regionProtectionService = regionProtectionService;
         this.itemCooldownKey = new NamespacedKey(plugin, "portal_transfer_ts");
+    }
+
+    public void restart() {
+        if (transferTask != null) {
+            transferTask.cancel();
+            transferTask = null;
+        }
+        start();
     }
 
     public void start() {
@@ -152,7 +172,7 @@ public class PortalTransferService implements Listener {
         int x = loc.getBlockX();
         int y = loc.getBlockY();
         int z = loc.getBlockZ();
-        for (Portal portal : portalService.getAllPortals()) {
+        for (Portal portal : portalService.getPortalsInChunk(worldName, x >> 4, z >> 4)) {
             if ((portal.world1().equals(worldName) && portal.pos1().x() == x && portal.pos1().y() == y
                     && portal.pos1().z() == z)
                     || (portal.bidirectional() && portal.world2().equals(worldName) && portal.pos2().x() == x
@@ -257,6 +277,10 @@ public class PortalTransferService implements Listener {
             }
         }
         lastTickDurationNanos = System.nanoTime() - startNanos;
+        if (now - lastStatsFlushMs >= STATS_FLUSH_INTERVAL_MS) {
+            lastStatsFlushMs = now;
+            portalService.flushIfDirty();
+        }
     }
 
     private boolean transferDirectionItemsMultiTarget(Portal portal, World sourceWorld, BlockPos source) {
@@ -326,6 +350,12 @@ public class PortalTransferService implements Listener {
         if (!isChunkLoaded(sourceWorld, source)) {
             return false;
         }
+        Location sourceLoc = new Location(sourceWorld, source.x(), source.y(), source.z());
+        Location targetLoc = new Location(targetWorld, target.x(), target.y(), target.z());
+        if (!regionProtectionService.canAccess(portal.owner(), sourceLoc)
+                || !regionProtectionService.canAccess(portal.owner(), targetLoc)) {
+            return false;
+        }
 
         Block sourceBlock = sourceWorld.getBlockAt(source.x(), source.y(), source.z());
         boolean hasDroppedItem = hasMatchingDroppedItem(sourceWorld, portal, source);
@@ -336,20 +366,37 @@ public class PortalTransferService implements Listener {
         }
 
         ensureChunkLoadedTemporarily(targetWorld, target);
+        if (!isChunkLoaded(targetWorld, target)) {
+            return false;
+        }
         Block targetBlock = targetWorld.getBlockAt(target.x(), target.y(), target.z());
 
+        int cycleLimit = resolveEffectiveCycleLimit(portal);
         long transferred = 0;
         if (hasDroppedItem) {
-            transferred += transferDroppedItems(sourceWorld, targetWorld, portal, source, target, targetBlock);
+            transferred += transferDroppedItems(sourceWorld, targetWorld, portal, source, target, targetBlock, cycleLimit);
         }
-        if (hasContainerItem) {
-            transferred += transferContainerItems(portal, sourceBlock, targetBlock);
+        if (hasContainerItem && (cycleLimit == 0 || transferred < cycleLimit)) {
+            int remainingLimit = cycleLimit == 0 ? 0 : (int) Math.max(0, cycleLimit - transferred);
+            transferred += transferContainerItems(portal, sourceWorld, source, targetWorld, target, sourceBlock, targetBlock, remainingLimit);
         }
         if (transferred > 0) {
             portalService.recordTransferredItems(portal.name(), transferred);
             return true;
         }
         return false;
+    }
+
+    private int resolveEffectiveCycleLimit(Portal portal) {
+        int personal = portal.maxItemsPerCycle();
+        int cap = portalService.getMaxItemsPerCycleCap();
+        if (cap <= 0) {
+            return personal;
+        }
+        if (personal <= 0) {
+            return cap;
+        }
+        return Math.min(personal, cap);
     }
 
     private boolean hasMatchingDroppedItem(World world, Portal portal, BlockPos source) {
@@ -371,11 +418,13 @@ public class PortalTransferService implements Listener {
             return false;
         }
         Inventory sourceInv = sourceContainer.getInventory();
-        for (ItemStack stack : sourceInv.getContents()) {
+        int[] slots = resolveReadableSlots(sourceInv);
+        for (int slot : slots) {
+            ItemStack stack = sourceInv.getItem(slot);
             if (stack == null || stack.getType().isAir() || !portal.allowsItem(stack)) {
                 continue;
             }
-            int totalForItem = countMatchingAmount(sourceInv, stack, portal.matchNbt());
+            int totalForItem = countMatchingAmount(sourceInv, slots, stack, portal.matchNbt());
             int available = totalForItem - portal.keepInSource();
             if (available >= portal.minTransferAmount()) {
                 return true;
@@ -390,6 +439,10 @@ public class PortalTransferService implements Listener {
         ChunkKey key = new ChunkKey(world.getName(), chunkX, chunkZ);
 
         if (!world.isChunkLoaded(chunkX, chunkZ) || temporaryLoadedChunks.containsKey(key)) {
+            if (!temporaryLoadedChunks.containsKey(key)
+                    && temporaryLoadedChunks.size() >= portalService.getMaxTemporaryLoadedChunks()) {
+                return;
+            }
             if (!world.isChunkLoaded(chunkX, chunkZ)) {
                 totalChunkLoads++;
             }
@@ -418,13 +471,16 @@ public class PortalTransferService implements Listener {
     }
 
     private long transferDroppedItems(World sourceWorld, World targetWorld, Portal portal, BlockPos source,
-            BlockPos target, Block targetBlock) {
+            BlockPos target, Block targetBlock, int cycleLimit) {
         BoundingBox box = new BoundingBox(
                 source.x(), source.y(), source.z(),
                 source.x() + 1.0, source.y() + 1.0, source.z() + 1.0);
 
         long count = 0;
         for (Entity entity : sourceWorld.getNearbyEntities(box, e -> e instanceof Item)) {
+            if (cycleLimit > 0 && count >= cycleLimit) {
+                break;
+            }
             if (!(entity instanceof Item itemEntity) || !itemEntity.isValid() || isOnCooldown(itemEntity)) {
                 continue;
             }
@@ -439,11 +495,21 @@ public class PortalTransferService implements Listener {
                     && portal.allTargets().size() > 1
                     && amount > 1;
             int toSend = splitForRoundRobin ? 1 : amount;
+            if (cycleLimit > 0) {
+                toSend = (int) Math.min(toSend, cycleLimit - count);
+            }
+            if (toSend <= 0) {
+                break;
+            }
             ItemStack sendStack = stack.clone();
             sendStack.setAmount(toSend);
 
+            if (!callTransferEvent(portal, sourceWorld, source, targetWorld, target, sendStack, toSend)) {
+                continue;
+            }
+
             if (targetBlock.getState() instanceof Container targetContainer) {
-                Map<Integer, ItemStack> leftover = targetContainer.getInventory().addItem(sendStack);
+                Map<Integer, ItemStack> leftover = insertIntoContainer(targetContainer.getInventory(), sendStack);
                 int sent = toSend - (leftover.isEmpty() ? 0 : leftover.values().iterator().next().getAmount());
                 if (sent > 0) {
                     count += sent;
@@ -453,6 +519,9 @@ public class PortalTransferService implements Listener {
                         stack.setAmount(amount - sent);
                         itemEntity.setItemStack(stack);
                     }
+                } else if (portal.overflowMode() != OverflowMode.WAIT) {
+                    handleOverflowDropped(targetWorld, target, itemEntity, stack, sendStack, toSend, amount, portal.overflowMode());
+                    count += toSend;
                 }
             } else {
                 Location targetLoc = new Location(
@@ -477,7 +546,24 @@ public class PortalTransferService implements Listener {
         return count;
     }
 
-    private long transferContainerItems(Portal portal, Block sourceBlock, Block targetBlock) {
+    private void handleOverflowDropped(World targetWorld, BlockPos target, Item itemEntity, ItemStack original,
+            ItemStack sendStack, int toSend, int originalAmount, OverflowMode mode) {
+        if (mode == OverflowMode.DROP) {
+            Location dropLoc = new Location(targetWorld, target.x() + 0.5, target.y() + 1.0, target.z() + 0.5);
+            Item dropped = targetWorld.dropItem(dropLoc, sendStack);
+            dropped.setVelocity(new Vector(0, 0, 0));
+            markCooldown(dropped);
+        }
+        if (toSend >= originalAmount) {
+            itemEntity.remove();
+        } else {
+            original.setAmount(originalAmount - toSend);
+            itemEntity.setItemStack(original);
+        }
+    }
+
+    private long transferContainerItems(Portal portal, World sourceWorld, BlockPos source, World targetWorld,
+            BlockPos target, Block sourceBlock, Block targetBlock, int cycleLimit) {
         if (!(sourceBlock.getState() instanceof Container sourceContainer)) {
             return 0;
         }
@@ -487,13 +573,18 @@ public class PortalTransferService implements Listener {
 
         Inventory sourceInv = sourceContainer.getInventory();
         Inventory targetInv = targetContainer.getInventory();
+        int[] sourceSlots = resolveReadableSlots(sourceInv);
+        long totalMoved = 0;
 
-        for (int slot = 0; slot < sourceInv.getSize(); slot++) {
+        for (int slot : sourceSlots) {
+            if (cycleLimit > 0 && totalMoved >= cycleLimit) {
+                break;
+            }
             ItemStack stack = sourceInv.getItem(slot);
             if (stack == null || stack.getType().isAir() || !portal.allowsItem(stack)) {
                 continue;
             }
-            int totalForItem = countMatchingAmount(sourceInv, stack, portal.matchNbt());
+            int totalForItem = countMatchingAmount(sourceInv, sourceSlots, stack, portal.matchNbt());
             int available = totalForItem - portal.keepInSource();
             if (available < portal.minTransferAmount()) {
                 continue;
@@ -501,20 +592,122 @@ public class PortalTransferService implements Listener {
 
             int batchSize = portal.minTransferAmount() > 1
                     ? Math.min(portal.minTransferAmount(), Math.min(available, stack.getMaxStackSize()))
-                    : 1;
+                    : Math.min(available, cycleLimit > 0 ? (int) Math.min(stack.getMaxStackSize(), cycleLimit - totalMoved) : 1);
+            if (cycleLimit > 0) {
+                batchSize = (int) Math.min(batchSize, cycleLimit - totalMoved);
+            }
+            if (batchSize <= 0) {
+                continue;
+            }
 
             ItemStack sendStack = stack.clone();
             sendStack.setAmount(batchSize);
 
-            Map<Integer, ItemStack> leftover = targetInv.addItem(sendStack);
+            if (!callTransferEvent(portal, sourceWorld, source, targetWorld, target, sendStack, batchSize)) {
+                continue;
+            }
+
+            Map<Integer, ItemStack> leftover = insertIntoContainer(targetInv, sendStack);
             int leftoverAmount = leftover.isEmpty() ? 0 : leftover.values().iterator().next().getAmount();
             int moved = batchSize - leftoverAmount;
             if (moved > 0) {
-                consumeMatchingAmount(sourceInv, sendStack, moved, portal.matchNbt());
-                return moved;
+                consumeMatchingAmount(sourceInv, sourceSlots, sendStack, moved, portal.matchNbt());
+                totalMoved += moved;
+                if (cycleLimit == 0) {
+                    return totalMoved;
+                }
+            } else if (portal.overflowMode() != OverflowMode.WAIT) {
+                consumeMatchingAmount(sourceInv, sourceSlots, sendStack, batchSize, portal.matchNbt());
+                if (portal.overflowMode() == OverflowMode.DROP) {
+                    Location dropLoc = new Location(targetWorld, target.x() + 0.5, target.y() + 1.0, target.z() + 0.5);
+                    Item dropped = targetWorld.dropItem(dropLoc, sendStack);
+                    dropped.setVelocity(new Vector(0, 0, 0));
+                    markCooldown(dropped);
+                }
+                totalMoved += batchSize;
+                if (cycleLimit == 0) {
+                    return totalMoved;
+                }
             }
         }
-        return 0;
+        return totalMoved;
+    }
+
+    private static boolean callTransferEvent(Portal portal, World sourceWorld, BlockPos source, World targetWorld,
+            BlockPos target, ItemStack item, int amount) {
+        if (Bukkit.getServer() == null) {
+            return true;
+        }
+        PortalTransferItemEvent event = new PortalTransferItemEvent(portal, sourceWorld, source, targetWorld, target, item, amount);
+        Bukkit.getPluginManager().callEvent(event);
+        return !event.isCancelled();
+    }
+
+    private static int[] resolveReadableSlots(Inventory sourceInv) {
+        if (sourceInv instanceof FurnaceInventory) {
+            return new int[]{2}; // Output / Result slot only
+        }
+        if (sourceInv instanceof BrewerInventory) {
+            return new int[]{0, 1, 2}; // Potion result slots only
+        }
+        int[] all = new int[sourceInv.getSize()];
+        for (int i = 0; i < all.length; i++) {
+            all[i] = i;
+        }
+        return all;
+    }
+
+    private static Map<Integer, ItemStack> insertIntoContainer(Inventory targetInv, ItemStack sendStack) {
+        if (targetInv instanceof FurnaceInventory furnaceInv) {
+            int targetSlot = sendStack.getType().isFuel() ? 1 : 0; // 1 = Fuel, 0 = Smelting
+            return insertIntoSingleSlot(furnaceInv, targetSlot, sendStack);
+        }
+        if (targetInv instanceof BrewerInventory brewerInv) {
+            Material type = sendStack.getType();
+            if (type == Material.BLAZE_POWDER) {
+                return insertIntoSingleSlot(brewerInv, 4, sendStack); // Fuel slot
+            }
+            if (type == Material.POTION || type == Material.SPLASH_POTION || type == Material.LINGERING_POTION) {
+                return insertIntoSlots(brewerInv, new int[]{0, 1, 2}, sendStack);
+            }
+            return insertIntoSingleSlot(brewerInv, 3, sendStack); // Ingredient slot
+        }
+        return targetInv.addItem(sendStack);
+    }
+
+    private static Map<Integer, ItemStack> insertIntoSingleSlot(Inventory inv, int slot, ItemStack sendStack) {
+        return insertIntoSlots(inv, new int[]{slot}, sendStack);
+    }
+
+    private static Map<Integer, ItemStack> insertIntoSlots(Inventory inv, int[] slots, ItemStack sendStack) {
+        int remaining = sendStack.getAmount();
+        for (int slot : slots) {
+            if (remaining <= 0) {
+                break;
+            }
+            ItemStack existing = inv.getItem(slot);
+            if (existing == null || existing.getType().isAir()) {
+                int toPlace = Math.min(remaining, sendStack.getMaxStackSize());
+                ItemStack placed = sendStack.clone();
+                placed.setAmount(toPlace);
+                inv.setItem(slot, placed);
+                remaining -= toPlace;
+            } else if (existing.isSimilar(sendStack)) {
+                int space = existing.getMaxStackSize() - existing.getAmount();
+                if (space > 0) {
+                    int toAdd = Math.min(remaining, space);
+                    existing.setAmount(existing.getAmount() + toAdd);
+                    inv.setItem(slot, existing);
+                    remaining -= toAdd;
+                }
+            }
+        }
+        if (remaining <= 0) {
+            return Map.of();
+        }
+        ItemStack leftover = sendStack.clone();
+        leftover.setAmount(remaining);
+        return Map.of(0, leftover);
     }
 
     private static int countMatchingAmount(Inventory inv, ItemStack candidate, boolean exactNbt) {
@@ -527,9 +720,21 @@ public class PortalTransferService implements Listener {
         return total;
     }
 
-    private static void consumeMatchingAmount(Inventory inv, ItemStack candidate, int amountToRemove, boolean exactNbt) {
+    private static int countMatchingAmount(Inventory inv, int[] slots, ItemStack candidate, boolean exactNbt) {
+        int total = 0;
+        for (int slot : slots) {
+            ItemStack item = inv.getItem(slot);
+            if (matchesCandidate(item, candidate, exactNbt)) {
+                total += item.getAmount();
+            }
+        }
+        return total;
+    }
+
+    private static void consumeMatchingAmount(Inventory inv, int[] slots, ItemStack candidate, int amountToRemove, boolean exactNbt) {
         int remaining = amountToRemove;
-        for (int slot = 0; slot < inv.getSize() && remaining > 0; slot++) {
+        for (int i = 0; i < slots.length && remaining > 0; i++) {
+            int slot = slots[i];
             ItemStack item = inv.getItem(slot);
             if (!matchesCandidate(item, candidate, exactNbt)) {
                 continue;

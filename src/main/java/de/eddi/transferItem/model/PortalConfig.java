@@ -7,6 +7,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
 /**
  * Serializable configuration and portal persistence model.
@@ -17,6 +18,8 @@ public class PortalConfig {
     private boolean debugWireframe = true;
     private long wireframeDurationTicks = 100L;
     private long transferPeriodTicks = 2L;
+    private int maxTemporaryLoadedChunks = PluginConstants.DEFAULT_MAX_TEMP_LOADED_CHUNKS;
+    private int maxItemsPerCycleCap = PluginConstants.DEFAULT_MAX_ITEMS_PER_CYCLE_CAP;
     private Map<String, PortalEntry> portals = new HashMap<>();
     private Map<String, List<String>> players = new HashMap<>();
     private Map<String, FilterPresetEntry> filterPresets = new HashMap<>();
@@ -43,6 +46,22 @@ public class PortalConfig {
 
     public void setTransferPeriodTicks(long transferPeriodTicks) {
         this.transferPeriodTicks = transferPeriodTicks > 0 ? transferPeriodTicks : 2L;
+    }
+
+    public int getMaxTemporaryLoadedChunks() {
+        return maxTemporaryLoadedChunks > 0 ? maxTemporaryLoadedChunks : PluginConstants.DEFAULT_MAX_TEMP_LOADED_CHUNKS;
+    }
+
+    public void setMaxTemporaryLoadedChunks(int maxTemporaryLoadedChunks) {
+        this.maxTemporaryLoadedChunks = Math.max(1, maxTemporaryLoadedChunks);
+    }
+
+    public int getMaxItemsPerCycleCap() {
+        return Math.max(0, maxItemsPerCycleCap);
+    }
+
+    public void setMaxItemsPerCycleCap(int maxItemsPerCycleCap) {
+        this.maxItemsPerCycleCap = Math.max(0, maxItemsPerCycleCap);
     }
 
     public Map<String, PortalEntry> getPortals() {
@@ -153,7 +172,13 @@ public class PortalConfig {
             String channel,
             String gateWorld,
             Integer gateX, Integer gateY, Integer gateZ,
-            List<String> nbtFilters
+            List<String> nbtFilters,
+            String overflowMode,
+            Integer maxItemsPerCycle,
+            List<String> trustedPlayers,
+            String durabilityFilter,
+            Boolean requireEnchanted,
+            String nameLoreRegex
     ) {
         public static PortalEntry fromPortal(Portal portal) {
             List<String> filterNames = portal.itemFilter().stream()
@@ -167,6 +192,10 @@ public class PortalConfig {
                     .map(TargetEntry::fromPortalTarget)
                     .toList();
             List<String> nbtNames = portal.nbtFilters().stream()
+                    .sorted()
+                    .toList();
+            List<String> trusted = portal.trustedPlayers().stream()
+                    .map(UUID::toString)
                     .sorted()
                     .toList();
             return new PortalEntry(
@@ -194,7 +223,13 @@ public class PortalConfig {
                     portal.gatePos() != null ? portal.gatePos().x() : null,
                     portal.gatePos() != null ? portal.gatePos().y() : null,
                     portal.gatePos() != null ? portal.gatePos().z() : null,
-                    nbtNames
+                    nbtNames,
+                    portal.overflowMode().name(),
+                    portal.maxItemsPerCycle(),
+                    trusted,
+                    portal.durabilityFilter().name(),
+                    portal.requireEnchanted(),
+                    portal.nameLoreRegex()
             );
         }
 
@@ -305,6 +340,39 @@ public class PortalConfig {
 
         public Set<String> toNbtFilterSet() {
             return nbtFilters == null || nbtFilters.isEmpty() ? Set.of() : Set.copyOf(nbtFilters);
+        }
+
+        public OverflowMode overflowModeOrDefault() {
+            return OverflowMode.fromString(overflowMode);
+        }
+
+        public int maxItemsPerCycleOrDefault() {
+            return maxItemsPerCycle != null ? Math.max(0, maxItemsPerCycle) : 0;
+        }
+
+        public Set<UUID> toTrustedPlayersSet() {
+            if (trustedPlayers == null || trustedPlayers.isEmpty()) {
+                return Set.of();
+            }
+            Set<UUID> result = new HashSet<>();
+            for (String raw : trustedPlayers) {
+                if (raw == null || raw.isBlank()) {
+                    continue;
+                }
+                try {
+                    result.add(UUID.fromString(raw));
+                } catch (IllegalArgumentException ignored) {
+                }
+            }
+            return Set.copyOf(result);
+        }
+
+        public DurabilityFilter durabilityFilterOrDefault() {
+            return DurabilityFilter.fromString(durabilityFilter);
+        }
+
+        public boolean isRequireEnchantedOrDefault() {
+            return requireEnchanted != null && requireEnchanted;
         }
     }
 }

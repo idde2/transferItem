@@ -2,6 +2,7 @@ name: transferItem
 version: '1.0'
 main: de.eddi.transferItem.TransferItem
 api-version: '1.21'
+softdepend: [WorldGuard, GriefPrevention]
 commands:
   portal:
     description: Portal Manager - Verwalte deine Portale

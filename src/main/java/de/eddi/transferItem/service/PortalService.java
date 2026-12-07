@@ -1,13 +1,18 @@
 package de.eddi.transferItem.service;
 
+import de.eddi.transferItem.event.PortalCreateEvent;
+import de.eddi.transferItem.event.PortalDeleteEvent;
 import de.eddi.transferItem.model.BlockPos;
+import de.eddi.transferItem.model.DurabilityFilter;
 import de.eddi.transferItem.model.FilterMode;
 import de.eddi.transferItem.model.FilterPreset;
+import de.eddi.transferItem.model.OverflowMode;
 import de.eddi.transferItem.model.Portal;
 import de.eddi.transferItem.model.PortalConfig;
 import de.eddi.transferItem.model.PortalTarget;
 import de.eddi.transferItem.model.RoutingMode;
 import de.eddi.transferItem.storage.PortalStorage;
+import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.inventory.ItemStack;
 
@@ -25,8 +30,16 @@ import java.util.UUID;
  */
 public class PortalService {
 
+    public record ChunkKey(String worldName, int chunkX, int chunkZ) {
+        public static ChunkKey ofBlock(String worldName, BlockPos pos) {
+            return new ChunkKey(worldName, pos.x() >> 4, pos.z() >> 4);
+        }
+    }
+
     private final PortalStorage storage;
     private final Map<String, Portal> portalsByName = new HashMap<>();
+    private final Map<ChunkKey, Set<String>> portalsByChunk = new HashMap<>();
+    private boolean dirty = false;
 
     public PortalService(PortalStorage storage) {
         this.storage = storage;
@@ -40,6 +53,7 @@ public class PortalService {
 
     private void rebuildIndex() {
         portalsByName.clear();
+        portalsByChunk.clear();
         PortalConfig config = storage.getConfig();
 
         Map<String, UUID> ownerByPortal = new HashMap<>();
@@ -84,10 +98,82 @@ public class PortalService {
                     raw.channel(),
                     raw.gateWorld(),
                     raw.toGatePos(),
-                    raw.toNbtFilterSet()
+                    raw.toNbtFilterSet(),
+                    raw.overflowModeOrDefault(),
+                    raw.maxItemsPerCycleOrDefault(),
+                    raw.toTrustedPlayersSet(),
+                    raw.durabilityFilterOrDefault(),
+                    raw.isRequireEnchantedOrDefault(),
+                    raw.nameLoreRegex()
             );
             portalsByName.put(name, portal);
+            indexPortalChunks(portal);
         }
+    }
+
+    private void indexPortalChunks(Portal portal) {
+        addChunkIndex(portal.world1(), portal.pos1(), portal.name());
+        addChunkIndex(portal.world2(), portal.pos2(), portal.name());
+        for (PortalTarget target : portal.extraTargets()) {
+            addChunkIndex(target.world(), target.pos(), portal.name());
+        }
+        if (portal.gateWorld() != null && portal.gatePos() != null) {
+            addChunkIndex(portal.gateWorld(), portal.gatePos(), portal.name());
+        }
+    }
+
+    private void addChunkIndex(String worldName, BlockPos pos, String portalName) {
+        if (worldName == null || pos == null) {
+            return;
+        }
+        portalsByChunk.computeIfAbsent(ChunkKey.ofBlock(worldName, pos), k -> new HashSet<>()).add(portalName);
+    }
+
+    private void unindexPortalChunks(Portal portal) {
+        removeChunkIndex(portal.world1(), portal.pos1(), portal.name());
+        removeChunkIndex(portal.world2(), portal.pos2(), portal.name());
+        for (PortalTarget target : portal.extraTargets()) {
+            removeChunkIndex(target.world(), target.pos(), portal.name());
+        }
+        if (portal.gateWorld() != null && portal.gatePos() != null) {
+            removeChunkIndex(portal.gateWorld(), portal.gatePos(), portal.name());
+        }
+    }
+
+    private void removeChunkIndex(String worldName, BlockPos pos, String portalName) {
+        if (worldName == null || pos == null) {
+            return;
+        }
+        ChunkKey key = ChunkKey.ofBlock(worldName, pos);
+        Set<String> names = portalsByChunk.get(key);
+        if (names != null) {
+            names.remove(portalName);
+            if (names.isEmpty()) {
+                portalsByChunk.remove(key);
+            }
+        }
+    }
+
+    public List<Portal> getPortalsInChunk(String worldName, int chunkX, int chunkZ) {
+        Set<String> names = portalsByChunk.get(new ChunkKey(worldName, chunkX, chunkZ));
+        if (names == null || names.isEmpty()) {
+            return List.of();
+        }
+        List<Portal> result = new ArrayList<>(names.size());
+        for (String name : names) {
+            Portal p = portalsByName.get(name);
+            if (p != null) {
+                result.add(p);
+            }
+        }
+        return result;
+    }
+
+    public List<Portal> getTopPortalsByTransfers(int limit) {
+        return portalsByName.values().stream()
+                .sorted((a, b) -> Long.compare(b.transferredItems(), a.transferredItems()))
+                .limit(Math.max(1, limit))
+                .toList();
     }
 
     public boolean portalExists(String name) {
@@ -102,14 +188,19 @@ public class PortalService {
         if (playerId == null) {
             return List.of();
         }
-        List<String> names = storage.getConfig().getPlayers().get(playerId.toString());
-        if (names == null || names.isEmpty()) {
-            return List.of();
-        }
+        Set<String> seen = new HashSet<>();
         List<Portal> result = new ArrayList<>();
-        for (String name : names) {
-            Portal portal = portalsByName.get(name);
-            if (portal != null) {
+        List<String> names = storage.getConfig().getPlayers().get(playerId.toString());
+        if (names != null) {
+            for (String name : names) {
+                Portal portal = portalsByName.get(name);
+                if (portal != null && seen.add(portal.name())) {
+                    result.add(portal);
+                }
+            }
+        }
+        for (Portal portal : portalsByName.values()) {
+            if (portal.isTrusted(playerId) && seen.add(portal.name())) {
                 result.add(portal);
             }
         }
@@ -156,6 +247,21 @@ public class PortalService {
         return storage.getConfig().getTransferPeriodTicks();
     }
 
+    public int getMaxTemporaryLoadedChunks() {
+        return storage.getConfig().getMaxTemporaryLoadedChunks();
+    }
+
+    public int getMaxItemsPerCycleCap() {
+        return storage.getConfig().getMaxItemsPerCycleCap();
+    }
+
+    public void flushIfDirty() {
+        if (dirty) {
+            dirty = false;
+            storage.save();
+        }
+    }
+
     public PortalActionResult createPortal(UUID owner, String name, String worldName, BlockPos pos1, BlockPos pos2) {
         if (!isValidPortalName(name)) {
             return PortalActionResult.error("Ungültiger Portalname. Leerzeichen sind nicht erlaubt.");
@@ -164,8 +270,17 @@ public class PortalService {
             return PortalActionResult.error("Ein Portal mit dem Namen '" + name + "' existiert bereits!");
         }
 
+        if (Bukkit.getServer() != null) {
+            PortalCreateEvent event = new PortalCreateEvent(owner, name, worldName, pos1, pos2);
+            Bukkit.getPluginManager().callEvent(event);
+            if (event.isCancelled()) {
+                return PortalActionResult.error("Portalerstellung wurde durch ein Plugin abgebrochen.");
+            }
+        }
+
         Portal portal = new Portal(name, owner, worldName, pos1, pos2);
         portalsByName.put(name, portal);
+        indexPortalChunks(portal);
 
         PortalConfig config = storage.getConfig();
         config.getPortals().put(name, PortalConfig.PortalEntry.fromPortal(portal));
@@ -186,10 +301,18 @@ public class PortalService {
         if (portal == null) {
             return PortalActionResult.error("Portal '" + name + "' existiert nicht!");
         }
-        if (!portal.hasAccess(actor, isAdmin)) {
-            return PortalActionResult.error("Du hast keinen Zugriff auf das Portal '" + name + "'!");
+        if (!isAdmin && !portal.isOwnedBy(actor)) {
+            return PortalActionResult.error("Nur der Besitzer oder ein Admin kann das Portal '" + name + "' löschen!");
+        }
+        if (Bukkit.getServer() != null) {
+            PortalDeleteEvent event = new PortalDeleteEvent(actor, portal);
+            Bukkit.getPluginManager().callEvent(event);
+            if (event.isCancelled()) {
+                return PortalActionResult.error("Löschen des Portals wurde durch ein Plugin abgebrochen.");
+            }
         }
 
+        unindexPortalChunks(portal);
         portalsByName.remove(name);
         PortalConfig config = storage.getConfig();
         config.getPortals().remove(name);
@@ -228,8 +351,10 @@ public class PortalService {
         }
 
         Portal renamed = portal.withName(newName);
+        unindexPortalChunks(portal);
         portalsByName.remove(oldName);
         portalsByName.put(newName, renamed);
+        indexPortalChunks(renamed);
 
         PortalConfig config = storage.getConfig();
         config.getPortals().remove(oldName);
@@ -474,6 +599,7 @@ public class PortalService {
         Portal updated = portal.withTransferredItems(portal.transferredItems() + delta);
         portalsByName.put(name, updated);
         storage.getConfig().getPortals().put(name, PortalConfig.PortalEntry.fromPortal(updated));
+        dirty = true;
     }
 
     // --- #2 Extended Item Filters ---
@@ -873,9 +999,147 @@ public class PortalService {
     }
 
     private void saveUpdatedPortal(Portal updated) {
+        Portal previous = portalsByName.get(updated.name());
+        if (previous != null) {
+            unindexPortalChunks(previous);
+        }
         portalsByName.put(updated.name(), updated);
+        indexPortalChunks(updated);
         storage.getConfig().getPortals().put(updated.name(), PortalConfig.PortalEntry.fromPortal(updated));
         storage.save();
+    }
+
+    public PortalActionResult setOverflowMode(UUID actor, boolean isAdmin, String name, OverflowMode mode) {
+        Portal portal = portalsByName.get(name);
+        if (portal == null) return PortalActionResult.error("Portal '" + name + "' existiert nicht!");
+        if (!portal.hasAccess(actor, isAdmin)) return PortalActionResult.error("Keine Berechtigung!");
+        saveUpdatedPortal(portal.withOverflowMode(mode));
+        return PortalActionResult.ok("Overflow-Modus für '" + name + "' auf " + mode.name() + " gesetzt.");
+    }
+
+    public PortalActionResult setMaxItemsPerCycle(UUID actor, boolean isAdmin, String name, int limit) {
+        Portal portal = portalsByName.get(name);
+        if (portal == null) return PortalActionResult.error("Portal '" + name + "' existiert nicht!");
+        if (!portal.hasAccess(actor, isAdmin)) return PortalActionResult.error("Keine Berechtigung!");
+        int cap = getMaxItemsPerCycleCap();
+        int effective = Math.max(0, limit);
+        if (cap > 0 && !isAdmin && (effective == 0 || effective > cap)) {
+            effective = cap;
+        }
+        saveUpdatedPortal(portal.withMaxItemsPerCycle(effective));
+        String label = effective == 0 ? "Unbegrenzt" : String.valueOf(effective);
+        return PortalActionResult.ok("Durchsatz-Limit für '" + name + "' auf " + label + " Items/Zyklus gesetzt.");
+    }
+
+    public PortalActionResult addTrustedPlayer(UUID actor, boolean isAdmin, String name, UUID targetPlayer) {
+        Portal portal = portalsByName.get(name);
+        if (portal == null) return PortalActionResult.error("Portal '" + name + "' existiert nicht!");
+        if (!isAdmin && !portal.isOwnedBy(actor)) return PortalActionResult.error("Nur der Besitzer kann Trusted-Spieler verwalten!");
+        if (targetPlayer == null) return PortalActionResult.error("Ungültiger Spieler.");
+        if (portal.isOwnedBy(targetPlayer)) return PortalActionResult.error("Der Besitzer hat bereits Vollzugriff.");
+        Set<UUID> next = new HashSet<>(portal.trustedPlayers());
+        if (!next.add(targetPlayer)) {
+            return PortalActionResult.error("Spieler ist bereits berechtigt.");
+        }
+        saveUpdatedPortal(portal.withTrustedPlayers(next));
+        return PortalActionResult.ok("Spieler wurde zu Portal '" + name + "' hinzugefügt.");
+    }
+
+    public PortalActionResult removeTrustedPlayer(UUID actor, boolean isAdmin, String name, UUID targetPlayer) {
+        Portal portal = portalsByName.get(name);
+        if (portal == null) return PortalActionResult.error("Portal '" + name + "' existiert nicht!");
+        if (!isAdmin && !portal.isOwnedBy(actor)) return PortalActionResult.error("Nur der Besitzer kann Trusted-Spieler verwalten!");
+        Set<UUID> next = new HashSet<>(portal.trustedPlayers());
+        if (!next.remove(targetPlayer)) {
+            return PortalActionResult.error("Spieler ist nicht in der Trust-Liste.");
+        }
+        saveUpdatedPortal(portal.withTrustedPlayers(next));
+        return PortalActionResult.ok("Spieler wurde aus Portal '" + name + "' entfernt.");
+    }
+
+    public PortalActionResult setDurabilityFilter(UUID actor, boolean isAdmin, String name, DurabilityFilter filter) {
+        Portal portal = portalsByName.get(name);
+        if (portal == null) return PortalActionResult.error("Portal '" + name + "' existiert nicht!");
+        if (!portal.hasAccess(actor, isAdmin)) return PortalActionResult.error("Keine Berechtigung!");
+        saveUpdatedPortal(portal.withDurabilityFilter(filter));
+        return PortalActionResult.ok("Haltbarkeitsfilter für '" + name + "' auf " + filter.name() + " gesetzt.");
+    }
+
+    public PortalActionResult toggleRequireEnchanted(UUID actor, boolean isAdmin, String name) {
+        Portal portal = portalsByName.get(name);
+        if (portal == null) return PortalActionResult.error("Portal '" + name + "' existiert nicht!");
+        if (!portal.hasAccess(actor, isAdmin)) return PortalActionResult.error("Keine Berechtigung!");
+        boolean next = !portal.requireEnchanted();
+        saveUpdatedPortal(portal.withRequireEnchanted(next));
+        return PortalActionResult.ok("Verzauberungs-Filter: " + (next ? "Aktiv" : "Aus"));
+    }
+
+    public PortalActionResult setNameLoreRegex(UUID actor, boolean isAdmin, String name, String regex) {
+        Portal portal = portalsByName.get(name);
+        if (portal == null) return PortalActionResult.error("Portal '" + name + "' existiert nicht!");
+        if (!portal.hasAccess(actor, isAdmin)) return PortalActionResult.error("Keine Berechtigung!");
+        if (regex != null && !regex.isBlank()) {
+            try {
+                java.util.regex.Pattern.compile(regex);
+            } catch (java.util.regex.PatternSyntaxException e) {
+                return PortalActionResult.error("Ungültiger Regex: " + e.getDescription());
+            }
+        }
+        saveUpdatedPortal(portal.withNameLoreRegex(regex));
+        return PortalActionResult.ok(regex == null || regex.isBlank()
+                ? "Name/Lore-Regex entfernt."
+                : "Name/Lore-Regex gesetzt: " + regex);
+    }
+
+    public PortalActionResult updateExtraTargetWeight(UUID actor, boolean isAdmin, String name, int index, int newWeight) {
+        Portal portal = portalsByName.get(name);
+        if (portal == null) return PortalActionResult.error("Portal '" + name + "' existiert nicht!");
+        if (!portal.hasAccess(actor, isAdmin)) return PortalActionResult.error("Keine Berechtigung!");
+        List<PortalTarget> targets = new ArrayList<>(portal.extraTargets());
+        if (index < 0 || index >= targets.size()) {
+            return PortalActionResult.error("Ungültiger Ziel-Index.");
+        }
+        PortalTarget current = targets.get(index);
+        targets.set(index, new PortalTarget(current.world(), current.pos(), Math.max(1, newWeight)));
+        saveUpdatedPortal(portal.withExtraTargets(targets));
+        return PortalActionResult.ok("Gewicht für Ziel #" + (index + 1) + " auf " + Math.max(1, newWeight) + " gesetzt.");
+    }
+
+    public PortalActionResult clonePortal(UUID actor, boolean isAdmin, String sourceName, String targetName) {
+        Portal source = portalsByName.get(sourceName);
+        if (source == null) return PortalActionResult.error("Quell-Portal '" + sourceName + "' existiert nicht!");
+        if (!source.hasAccess(actor, isAdmin)) return PortalActionResult.error("Keine Berechtigung!");
+        if (!isValidPortalName(targetName)) return PortalActionResult.error("Ungültiger Portalname.");
+        if (portalsByName.containsKey(targetName)) return PortalActionResult.error("Portal '" + targetName + "' existiert bereits!");
+
+        if (Bukkit.getServer() != null) {
+            PortalCreateEvent event = new PortalCreateEvent(actor, targetName, source.world1(), source.pos1(), source.pos2());
+            Bukkit.getPluginManager().callEvent(event);
+            if (event.isCancelled()) {
+                return PortalActionResult.error("Klonen wurde durch ein Plugin abgebrochen.");
+            }
+        }
+
+        Portal cloned = new Portal(
+                targetName, actor,
+                source.world1(), source.world2(), source.pos1(), source.pos2(),
+                false, // start disabled so user can adjust positions safely
+                source.bidirectional(), source.transferItems(), source.transferRedstone(),
+                source.filterMode(), source.itemFilter(), 0L,
+                source.tagFilters(), source.matchNbt(), source.minTransferAmount(), source.keepInSource(),
+                source.extraTargets(), source.routingMode(),
+                source.transferMinecarts(), source.transferXpOrbs(),
+                source.channel(), null, null, source.nbtFilters(),
+                source.overflowMode(), source.maxItemsPerCycle(),
+                Set.of(), source.durabilityFilter(), source.requireEnchanted(), source.nameLoreRegex()
+        );
+        portalsByName.put(targetName, cloned);
+        indexPortalChunks(cloned);
+        PortalConfig config = storage.getConfig();
+        config.getPortals().put(targetName, PortalConfig.PortalEntry.fromPortal(cloned));
+        config.getPlayers().computeIfAbsent(actor.toString(), k -> new ArrayList<>()).add(targetName);
+        storage.save();
+        return PortalActionResult.ok("Portal '" + sourceName + "' als '" + targetName + "' geklont (deaktiviert).");
     }
 
     private static boolean isValidPortalName(String name) {

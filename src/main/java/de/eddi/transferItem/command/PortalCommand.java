@@ -2,7 +2,10 @@ package de.eddi.transferItem.command;
 
 import de.eddi.transferItem.gui.PortalMenuRenderer;
 import de.eddi.transferItem.model.BlockPos;
+import de.eddi.transferItem.model.DurabilityFilter;
 import de.eddi.transferItem.model.FilterMode;
+import de.eddi.transferItem.model.OverflowMode;
+import de.eddi.transferItem.model.PluginConstants;
 import de.eddi.transferItem.model.Portal;
 import de.eddi.transferItem.model.RoutingMode;
 import de.eddi.transferItem.service.PortalActionResult;
@@ -11,17 +14,22 @@ import de.eddi.transferItem.service.PortalTransferService;
 import de.eddi.transferItem.service.WireframeService;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
+import org.bukkit.Bukkit;
 import org.bukkit.Color;
 import org.bukkit.Material;
+import org.bukkit.OfflinePlayer;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 import org.jetbrains.annotations.NotNull;
 
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
+import java.util.function.BiConsumer;
 
 /**
  * Handles /portal [inventory|list|info|delete|modify|preview].
@@ -32,6 +40,7 @@ public class PortalCommand implements CommandExecutor {
     private final WireframeService wireframeService;
     private final PortalMenuRenderer menuRenderer;
     private final PortalTransferService transferService;
+    private final Map<String, BiConsumer<Player, String[]>> subcommands = new HashMap<>();
 
     public PortalCommand(
             PortalService portalService,
@@ -43,6 +52,23 @@ public class PortalCommand implements CommandExecutor {
         this.wireframeService = wireframeService;
         this.menuRenderer = menuRenderer;
         this.transferService = transferService;
+        registerSubcommands();
+    }
+
+    private void registerSubcommands() {
+        subcommands.put("gui", (player, args) -> menuRenderer.openPortalList(player));
+        subcommands.put("create", this::handleCreate);
+        subcommands.put("list", this::handleList);
+        subcommands.put("info", this::handleInfo);
+        subcommands.put("delete", this::handleDelete);
+        subcommands.put("clone", this::handleClone);
+        subcommands.put("preview", this::handlePreview);
+        subcommands.put("modify", this::handleModify);
+        subcommands.put("preset", this::handlePreset);
+        subcommands.put("monitor", (player, args) -> handleMonitor(player));
+        subcommands.put("stats", (player, args) -> handleMonitor(player));
+        subcommands.put("reload", (player, args) -> handleReload(player));
+        subcommands.put("channel", this::handleChannelList);
     }
 
     @Override
@@ -62,25 +88,31 @@ public class PortalCommand implements CommandExecutor {
             return true;
         }
 
-        String subCommand = args[0].toLowerCase(Locale.ROOT);
-        switch (subCommand) {
-            case "gui" -> menuRenderer.openPortalList(player);
-            case "create" -> handleCreate(player, args);
-            case "list" -> handleList(player, args);
-            case "info" -> handleInfo(player, args);
-            case "delete" -> handleDelete(player, args);
-            case "preview" -> handlePreview(player, args);
-            case "modify" -> handleModify(player, args);
-            case "preset" -> handlePreset(player, args);
-            case "monitor" -> handleMonitor(player);
-            case "reload" -> {
-                portalService.reload();
-                CommandMessages.sendSuccess(player, "Konfiguration und Portale neu geladen.");
-            }
-            case "channel" -> handleChannelList(player, args);
-            default -> sendHelpMessage(player);
+        BiConsumer<Player, String[]> handler = subcommands.get(args[0].toLowerCase(Locale.ROOT));
+        if (handler != null) {
+            handler.accept(player, args);
+        } else {
+            sendHelpMessage(player);
         }
         return true;
+    }
+
+    private void handleReload(Player player) {
+        if (!isAdmin(player)) {
+            CommandMessages.sendError(player, "Du benötigst '" + PluginConstants.ADMIN_PERMISSION + "' für /portal reload.");
+            return;
+        }
+        portalService.reload();
+        transferService.restart();
+        CommandMessages.sendSuccess(player, "Konfiguration, Portale und Transfer-Task wurden neu geladen.");
+    }
+
+    private void handleClone(Player player, String[] args) {
+        if (args.length < 3) {
+            CommandMessages.sendError(player, "Verwendung: /portal clone <QuellPortal> <NeuerName>");
+            return;
+        }
+        CommandMessages.sendResult(player, portalService.clonePortal(player.getUniqueId(), isAdmin(player), args[1], args[2]));
     }
 
     private static boolean isAdmin(Player player) {
@@ -320,8 +352,71 @@ public class PortalCommand implements CommandExecutor {
             case "target" -> handleTarget(player, portalName, args);
             case "channel" -> handleChannel(player, portalName, args);
             case "gate" -> handleGate(player, portalName, args);
-            default -> CommandMessages.sendError(player, "Unbekannter Modus! Verfügbare Modi: setpos1, setpos2, rename, bounds, toggle, filter, target, channel, gate");
+            case "overflow" -> handleOverflow(player, portalName, args);
+            case "ratelimit" -> handleRateLimit(player, portalName, args);
+            case "trust" -> handleTrust(player, portalName, args, true);
+            case "untrust" -> handleTrust(player, portalName, args, false);
+            case "durability" -> handleDurability(player, portalName, args);
+            case "enchanted" -> CommandMessages.sendResult(player, portalService.toggleRequireEnchanted(player.getUniqueId(), admin, portalName));
+            case "regex" -> handleRegex(player, portalName, args);
+            default -> CommandMessages.sendError(player, "Unbekannter Modus! Verfügbare Modi: setpos1, setpos2, rename, bounds, toggle, filter, target, channel, gate, overflow, ratelimit, trust, untrust, durability, enchanted, regex");
         }
+    }
+
+    private void handleOverflow(Player player, String portalName, String[] args) {
+        if (args.length < 4) {
+            CommandMessages.sendError(player, "Verwendung: /portal modify " + portalName + " overflow <wait|drop|trash>");
+            return;
+        }
+        OverflowMode mode = OverflowMode.fromString(args[3]);
+        CommandMessages.sendResult(player, portalService.setOverflowMode(player.getUniqueId(), isAdmin(player), portalName, mode));
+    }
+
+    private void handleRateLimit(Player player, String portalName, String[] args) {
+        if (args.length < 4) {
+            CommandMessages.sendError(player, "Verwendung: /portal modify " + portalName + " ratelimit <ItemsProZyklus (0=Unbegrenzt)>");
+            return;
+        }
+        try {
+            int limit = Integer.parseInt(args[3]);
+            CommandMessages.sendResult(player, portalService.setMaxItemsPerCycle(player.getUniqueId(), isAdmin(player), portalName, limit));
+        } catch (NumberFormatException e) {
+            CommandMessages.sendError(player, "Bitte gib eine gültige Ganzzahl an.");
+        }
+    }
+
+    private void handleTrust(Player player, String portalName, String[] args, boolean add) {
+        if (args.length < 4) {
+            CommandMessages.sendError(player, "Verwendung: /portal modify " + portalName + (add ? " trust " : " untrust ") + "<Spieler>");
+            return;
+        }
+        OfflinePlayer target = Bukkit.getOfflinePlayer(args[3]);
+        if (!target.hasPlayedBefore() && !target.isOnline()) {
+            CommandMessages.sendError(player, "Spieler '" + args[3] + "' wurde nicht gefunden.");
+            return;
+        }
+        PortalActionResult result = add
+                ? portalService.addTrustedPlayer(player.getUniqueId(), isAdmin(player), portalName, target.getUniqueId())
+                : portalService.removeTrustedPlayer(player.getUniqueId(), isAdmin(player), portalName, target.getUniqueId());
+        CommandMessages.sendResult(player, result);
+    }
+
+    private void handleDurability(Player player, String portalName, String[] args) {
+        if (args.length < 4) {
+            CommandMessages.sendError(player, "Verwendung: /portal modify " + portalName + " durability <any|full_only|damaged_only>");
+            return;
+        }
+        DurabilityFilter filter = DurabilityFilter.fromString(args[3]);
+        CommandMessages.sendResult(player, portalService.setDurabilityFilter(player.getUniqueId(), isAdmin(player), portalName, filter));
+    }
+
+    private void handleRegex(Player player, String portalName, String[] args) {
+        if (args.length < 4) {
+            CommandMessages.sendError(player, "Verwendung: /portal modify " + portalName + " regex <Pattern|clear>");
+            return;
+        }
+        String regex = args[3].equalsIgnoreCase("clear") ? null : String.join(" ", java.util.Arrays.copyOfRange(args, 3, args.length));
+        CommandMessages.sendResult(player, portalService.setNameLoreRegex(player.getUniqueId(), isAdmin(player), portalName, regex));
     }
 
     private void handleToggle(Player player, String portalName, String[] args) {

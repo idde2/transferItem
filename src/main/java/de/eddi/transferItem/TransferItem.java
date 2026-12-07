@@ -5,12 +5,15 @@ import de.eddi.transferItem.command.PortalTabCompleter;
 import de.eddi.transferItem.gui.PortalMenuListener;
 import de.eddi.transferItem.gui.PortalMenuRenderer;
 import de.eddi.transferItem.gui.PortalSetupListener;
+import de.eddi.transferItem.model.PluginConstants;
 import de.eddi.transferItem.service.PortalService;
 import de.eddi.transferItem.service.PortalSetupService;
 import de.eddi.transferItem.service.PortalTransferService;
 import de.eddi.transferItem.service.WireframeService;
 import de.eddi.transferItem.storage.JsonPortalStorage;
 import de.eddi.transferItem.storage.PortalStorage;
+import org.bstats.bukkit.Metrics;
+import org.bstats.charts.SingleLineChart;
 import org.bukkit.Bukkit;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.PluginCommand;
@@ -52,6 +55,11 @@ public final class TransferItem extends JavaPlugin {
         pluginManager.registerEvents(new PortalSetupListener(portalService, this.setupService, this.wireframeService), this);
         pluginManager.registerEvents(this.transferService, this);
         this.transferService.start();
+
+        if (PluginConstants.BSTATS_PLUGIN_ID > 0) {
+            Metrics metrics = new Metrics(this, PluginConstants.BSTATS_PLUGIN_ID);
+            metrics.addCustomChart(new SingleLineChart("portals_total", portalService::getTotalPortalCount));
+        }
     }
 
     @Override
