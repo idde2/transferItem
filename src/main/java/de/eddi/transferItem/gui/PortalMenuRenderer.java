@@ -198,7 +198,7 @@ public class PortalMenuRenderer {
         inventory.setItem(EDIT_POS1_SLOT, createItem(
                 Material.ENDER_PEARL,
                 text("Pos1 ändern", NamedTextColor.YELLOW),
-                text("Aktuell: " + portal.pos1().compact(), NamedTextColor.GRAY),
+                text("Aktuell: " + portal.world1() + " " + portal.pos1().compact(), NamedTextColor.GRAY),
                 text("Klicke, dann wähle einen Block in der Welt", NamedTextColor.AQUA)
         ));
 
