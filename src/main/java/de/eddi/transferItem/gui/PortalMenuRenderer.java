@@ -242,20 +242,7 @@ public class PortalMenuRenderer {
         inventory.setItem(EDIT_TOGGLE_BIDIRECTIONAL_SLOT, createItem(
                 Material.COMPASS,
                 text("Bidirektional: " + (portal.bidirectional() ? "An" : "Aus"), portal.bidirectional() ? NamedTextColor.YELLOW : NamedTextColor.GRAY),
-                text("Items auch von Pos2 nach Pos1", NamedTextColor.DARK_GRAY)
-        ));
-
-        inventory.setItem(EDIT_TOGGLE_FILTER_MODE_SLOT, createItem(
-                Material.HOPPER,
-                text("Filter-Modus: " + portal.filterMode().name(), NamedTextColor.LIGHT_PURPLE),
-                text("Gefilterte Items: " + portal.itemFilter().size(), NamedTextColor.GRAY),
-                text("Klicken zum Umschalten", NamedTextColor.DARK_GRAY)
-        ));
-
-        inventory.setItem(EDIT_PREVIEW_SLOT, createItem(
-                Material.SPYGLASS,
-                text("Wireframe anzeigen", NamedTextColor.AQUA),
-                text("Zeigt Pos1-Block / Portal-Grenzen", NamedTextColor.GRAY)
+                text("Items & Entities auch von Pos2 nach Pos1", NamedTextColor.DARK_GRAY)
         ));
 
         inventory.setItem(EDIT_FILTER_ITEMS_SLOT, createItem(
