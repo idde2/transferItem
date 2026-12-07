@@ -352,9 +352,10 @@ public class PortalMenuRenderer {
 
         inventory.setItem(FILTER_MODE_SLOT, createItem(
                 Material.HOPPER,
-                text("Modus: " + portal.filterMode().name(), NamedTextColor.LIGHT_PURPLE),
-                text("Klicken zum Umschalten", NamedTextColor.GRAY),
-                text("Klicke unten auf Items zum Hinzufügen", NamedTextColor.DARK_GRAY)
+                text("Modus: " + portal.filterMode().name() + (portal.matchNbt() ? " [NBT AN]" : ""), NamedTextColor.LIGHT_PURPLE),
+                text("Klicken zum Umschalten (Whitelist/Blacklist)", NamedTextColor.GRAY),
+                text("Unten Normal-Klick: Material-Filter", NamedTextColor.DARK_GRAY),
+                text("Unten Shift-Klick: Exakter NBT-Filter", NamedTextColor.AQUA)
         ));
 
         inventory.setItem(FILTER_CLEAR_SLOT, createItem(
