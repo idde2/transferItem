@@ -488,7 +488,7 @@ public class PortalMenuRenderer {
                 text("Pos1: " + portal.pos1().compact(), NamedTextColor.RED),
                 text("Pos2: " + portal.pos2().compact(), NamedTextColor.LIGHT_PURPLE),
                 text("Übertragene Items: " + portal.transferredItems(), NamedTextColor.GREEN),
-                text("Filter: " + portal.filterMode().name() + " (" + portal.itemFilter().size() + ")", NamedTextColor.GRAY)
+                text("Filter: " + portal.filterMode().name() + " (Mat: " + portal.itemFilter().size() + ", NBT: " + portal.nbtFilters().size() + ")", NamedTextColor.GRAY)
         );
     }
 
