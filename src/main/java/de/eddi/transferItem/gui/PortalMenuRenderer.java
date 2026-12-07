@@ -118,7 +118,7 @@ public class PortalMenuRenderer {
             inventory.setItem(22, createItem(
                     Material.PAPER,
                     text("Keine Portale", NamedTextColor.GRAY),
-                    text("Erstelle ein Portal mit /createportal", NamedTextColor.RED)
+                    text("Erstelle ein Portal mit /portal create", NamedTextColor.RED)
             ));
         } else {
             boolean showOwner = "SERVER".equals(effectiveFilter);
