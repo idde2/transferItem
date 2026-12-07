@@ -430,7 +430,7 @@ public class PortalMenuRenderer {
     }
 
     public void startInteractivePositionEdit(Player player, String portalName, int positionIndex) {
-        if (!portalService.isOwner(player.getUniqueId(), portalName)) {
+        if (!portalService.hasAccess(player.getUniqueId(), portalName, isAdmin(player))) {
             player.sendMessage(text("Du hast keinen Zugriff auf dieses Portal!", NamedTextColor.RED));
             player.closeInventory();
             return;
