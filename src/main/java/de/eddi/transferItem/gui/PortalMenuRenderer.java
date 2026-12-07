@@ -178,7 +178,7 @@ public class PortalMenuRenderer {
 
     public void openPortalEdit(Player player, String portalName) {
         Optional<Portal> portalOpt = portalService.getPortal(portalName);
-        if (portalOpt.isEmpty() || !portalOpt.get().isOwnedBy(player.getUniqueId())) {
+        if (portalOpt.isEmpty() || !portalOpt.get().hasAccess(player.getUniqueId(), isAdmin(player))) {
             player.sendMessage(text("Portal '" + portalName + "' wurde nicht gefunden oder gehört dir nicht.", NamedTextColor.RED));
             openPortalList(player);
             return;
