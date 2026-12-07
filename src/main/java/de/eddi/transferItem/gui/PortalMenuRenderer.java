@@ -267,7 +267,8 @@ public class PortalMenuRenderer {
         inventory.setItem(EDIT_TOGGLE_NBT_SLOT, createItem(
                 Material.ENCHANTED_BOOK,
                 text("NBT-Matching: " + (portal.matchNbt() ? "AN" : "AUS"), portal.matchNbt() ? NamedTextColor.GREEN : NamedTextColor.RED),
-                text("Klicken zum Umschalten", NamedTextColor.GRAY)
+                text("Aktive NBT-Filter: " + portal.nbtFilters().size(), NamedTextColor.GRAY),
+                text("Klicken zum Umschalten", NamedTextColor.DARK_GRAY)
         ));
 
         inventory.setItem(45, createItem(
