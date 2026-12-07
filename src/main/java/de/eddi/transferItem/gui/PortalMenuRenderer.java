@@ -361,7 +361,7 @@ public class PortalMenuRenderer {
         inventory.setItem(FILTER_CLEAR_SLOT, createItem(
                 Material.TNT,
                 text("Filter leeren", NamedTextColor.RED),
-                text("Entfernt alle Filter-Items", NamedTextColor.DARK_GRAY)
+                text("Entfernt alle Material- & NBT-Filter", NamedTextColor.DARK_GRAY)
         ));
 
         List<Material> sorted = portal.itemFilter().stream()
