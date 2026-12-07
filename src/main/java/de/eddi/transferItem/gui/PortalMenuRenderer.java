@@ -258,10 +258,10 @@ public class PortalMenuRenderer {
                 text("Klicken zum Umschalten (Whitelist/Blacklist)", NamedTextColor.DARK_GRAY)
         ));
 
-        inventory.setItem(19, createItem(
-                Material.EXPERIENCE_BOTTLE,
-                text("XP-Orb-Transfer: " + (portal.transferXpOrbs() ? "AN" : "AUS"), portal.transferXpOrbs() ? NamedTextColor.GREEN : NamedTextColor.RED),
-                text("Klicken zum Umschalten", NamedTextColor.GRAY)
+        inventory.setItem(EDIT_PRESETS_SLOT, createItem(
+                Material.BOOK,
+                text("Filter-Preset wählen", NamedTextColor.LIGHT_PURPLE),
+                text("Klicken um ein Preset anzuwenden", NamedTextColor.GRAY)
         ));
 
         inventory.setItem(16, createItem(
