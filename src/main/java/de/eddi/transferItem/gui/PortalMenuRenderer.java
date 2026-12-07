@@ -455,7 +455,17 @@ public class PortalMenuRenderer {
         player.sendMessage(message);
     }
 
-    private ItemStack createPortalListItem(Portal portal) {
+    public void promptChannelInChat(Player player, String portalName) {
+        player.closeInventory();
+        String suggested = "/portal modify " + portalName + " channel ";
+        Component message = text("Klicke hier zum Setzen des Kanals für '" + portalName + "': ", NamedTextColor.LIGHT_PURPLE)
+                .append(text(suggested + "<KanalName>", NamedTextColor.AQUA)
+                        .decorate(TextDecoration.UNDERLINED)
+                        .clickEvent(ClickEvent.suggestCommand(suggested)));
+        player.sendMessage(message);
+    }
+
+    private ItemStack createPortalListItem(Portal portal, boolean showOwner) {
         Material type = portal.isSingleBlock() ? Material.ENDER_PEARL : Material.OBSIDIAN;
         return createItem(
                 type,
