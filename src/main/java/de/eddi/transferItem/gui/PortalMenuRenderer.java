@@ -74,6 +74,9 @@ public class PortalMenuRenderer {
     }
 
     public void openPortalList(Player player, String filter) {
+        boolean isAdmin = isAdmin(player);
+        String effectiveFilter = ("SERVER".equals(filter) && !isAdmin) ? "ALL" : filter;
+
         PortalMenuHolder holder = PortalMenuHolder.listMenu();
         Inventory inventory = Bukkit.createInventory(holder, 54, text("Portal Manager [" + filter + "]", NamedTextColor.GOLD));
         holder.setInventory(inventory);
