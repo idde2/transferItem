@@ -37,31 +37,32 @@ public class PortalMenuRenderer {
     public static final int DETAIL_DELETE_SLOT = 33;
 
     public static final int EDIT_BACK_SLOT = 0;
-    public static final int EDIT_RENAME_SLOT = 31;
-    public static final int EDIT_CHANNEL_SLOT = 42;
-    public static final int EDIT_TOGGLE_MINECARTS_SLOT = 27;
-    public static final int EDIT_TOGGLE_XPORBS_SLOT = 28;
-    public static final int EDIT_DELETE_SLOT = 53;
+    public static final int EDIT_CHANNEL_SLOT = 8;
 
     public static final int EDIT_POS1_SLOT = 10;
     public static final int EDIT_POS2_SLOT = 11;
-    public static final int EDIT_GATE_SLOT = 40;
-    public static final int EDIT_PREVIEW_SLOT = 50;
     public static final int EDIT_TOGGLE_ENABLED_SLOT = 13;
+    public static final int EDIT_GATE_SLOT = 15;
+    public static final int EDIT_TOGGLE_NBT_SLOT = 16;
+
+    public static final int EDIT_TOGGLE_XPORBS_SLOT = 19;
     public static final int EDIT_TOGGLE_ITEMS_SLOT = 20;
+    public static final int EDIT_FILTER_ITEMS_SLOT = 24;
+    public static final int EDIT_PRESETS_SLOT = 25;
+
+    public static final int EDIT_TOGGLE_MINECARTS_SLOT = 28;
     public static final int EDIT_TOGGLE_REDSTONE_SLOT = 29;
+    public static final int EDIT_RENAME_SLOT = 31;
+    public static final int EDIT_TOGGLE_FILTER_MODE_SLOT = 33;
     public static final int EDIT_TOGGLE_BIDIRECTIONAL_SLOT = 34;
 
-    public static final int EDIT_FILTER_ITEMS_SLOT = 36;
-    public static final int EDIT_TOGGLE_FILTER_MODE_SLOT = 37;
-    public static final int EDIT_PRESETS_SLOT = 38;
-    public static final int EDIT_TOGGLE_NBT_SLOT = 29;
-    public static final int EDIT_MIN_AMOUNT_SLOT = 30;
-    public static final int EDIT_KEEP_AMOUNT_SLOT = 31;
-
-    public static final int EDIT_ROUTING_MODE_SLOT = 36;
-    public static final int EDIT_ADD_TARGET_SLOT = 37;
-    public static final int EDIT_CLEAR_TARGETS_SLOT = 38;
+    public static final int EDIT_MIN_AMOUNT_SLOT = 45;
+    public static final int EDIT_KEEP_AMOUNT_SLOT = 46;
+    public static final int EDIT_ADD_TARGET_SLOT = 48;
+    public static final int EDIT_CLEAR_TARGETS_SLOT = 49;
+    public static final int EDIT_PREVIEW_SLOT = 50;
+    public static final int EDIT_ROUTING_MODE_SLOT = 51;
+    public static final int EDIT_DELETE_SLOT = 53;
 
     public static final int FILTER_BACK_SLOT = 0;
     public static final int FILTER_MODE_SLOT = 4;
