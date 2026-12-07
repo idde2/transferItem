@@ -126,7 +126,7 @@ public class PortalMenuRenderer {
             for (int i = 0; i < limit; i++) {
                 Portal portal = playerPortals.get(i);
                 int slot = LIST_PORTAL_SLOTS[i];
-                inventory.setItem(slot, createPortalListItem(portal));
+                inventory.setItem(slot, createPortalListItem(portal, showOwner));
                 holder.bindPortalSlot(slot, portal.name());
             }
         }
