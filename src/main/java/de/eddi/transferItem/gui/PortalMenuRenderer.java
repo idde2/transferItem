@@ -264,8 +264,8 @@ public class PortalMenuRenderer {
                 text("Klicken um ein Preset anzuwenden", NamedTextColor.GRAY)
         ));
 
-        inventory.setItem(16, createItem(
-                Material.NAME_TAG,
+        inventory.setItem(EDIT_TOGGLE_NBT_SLOT, createItem(
+                Material.ENCHANTED_BOOK,
                 text("NBT-Matching: " + (portal.matchNbt() ? "AN" : "AUS"), portal.matchNbt() ? NamedTextColor.GREEN : NamedTextColor.RED),
                 text("Klicken zum Umschalten", NamedTextColor.GRAY)
         ));
