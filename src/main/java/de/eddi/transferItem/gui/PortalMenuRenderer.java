@@ -102,7 +102,10 @@ public class PortalMenuRenderer {
                 text("Gesamt auf Server: " + portalService.getTotalPortalCount(), NamedTextColor.DARK_GRAY)
         ));
 
-        inventory.setItem(49, createItem(
+        String filterCycleText = isAdmin
+                ? "Klicken zum Wechseln (ALL / ACTIVE / PAUSED / CHANNEL / SERVER)"
+                : "Klicken zum Wechseln (ALL / ACTIVE / PAUSED / CHANNEL)";
+        inventory.setItem(LIST_FILTER_SLOT, createItem(
                 Material.COMPASS,
                 text("Filter: " + filter, NamedTextColor.AQUA),
                 text("Klicken zum Wechseln (ALL / ACTIVE / PAUSED / CHANNEL)", NamedTextColor.GRAY)
