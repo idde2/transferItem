@@ -107,8 +107,8 @@ public class PortalMenuRenderer {
                 : "Klicken zum Wechseln (ALL / ACTIVE / PAUSED / CHANNEL)";
         inventory.setItem(LIST_FILTER_SLOT, createItem(
                 Material.COMPASS,
-                text("Filter: " + filter, NamedTextColor.AQUA),
-                text("Klicken zum Wechseln (ALL / ACTIVE / PAUSED / CHANNEL)", NamedTextColor.GRAY)
+                text("Filter: " + effectiveFilter, NamedTextColor.AQUA),
+                text(filterCycleText, NamedTextColor.GRAY)
         ));
 
         if (playerPortals.isEmpty()) {
