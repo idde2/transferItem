@@ -252,10 +252,10 @@ public class PortalMenuRenderer {
                 text("Items per Klick hinzufügen/entfernen", NamedTextColor.DARK_GRAY)
         ));
 
-        inventory.setItem(28, createItem(
-                Material.MINECART,
-                text("Minecart-Transfer: " + (portal.transferMinecarts() ? "AN" : "AUS"), portal.transferMinecarts() ? NamedTextColor.GREEN : NamedTextColor.RED),
-                text("Klicken zum Umschalten", NamedTextColor.GRAY)
+        inventory.setItem(EDIT_TOGGLE_FILTER_MODE_SLOT, createItem(
+                Material.HOPPER,
+                text("Filter-Modus: " + portal.filterMode().name(), NamedTextColor.LIGHT_PURPLE),
+                text("Klicken zum Umschalten (Whitelist/Blacklist)", NamedTextColor.DARK_GRAY)
         ));
 
         inventory.setItem(19, createItem(
