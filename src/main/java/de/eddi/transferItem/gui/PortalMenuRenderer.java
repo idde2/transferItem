@@ -121,6 +121,7 @@ public class PortalMenuRenderer {
                     text("Erstelle ein Portal mit /createportal", NamedTextColor.RED)
             ));
         } else {
+            boolean showOwner = "SERVER".equals(effectiveFilter);
             int limit = Math.min(playerPortals.size(), LIST_PORTAL_SLOTS.length);
             for (int i = 0; i < limit; i++) {
                 Portal portal = playerPortals.get(i);
