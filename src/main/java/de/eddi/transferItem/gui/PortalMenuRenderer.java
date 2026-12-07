@@ -467,14 +467,16 @@ public class PortalMenuRenderer {
 
     private ItemStack createPortalListItem(Portal portal, boolean showOwner) {
         Material type = portal.isSingleBlock() ? Material.ENDER_PEARL : Material.OBSIDIAN;
-        return createItem(
-                type,
-                text(portal.name(), NamedTextColor.AQUA),
-                text("Welt: " + (portal.isCrossWorld() ? portal.world1() + " → " + portal.world2() : portal.world1()), NamedTextColor.GRAY),
-                text("Pos1: " + portal.pos1().formatted(), NamedTextColor.YELLOW),
-                text("Pos2: " + portal.pos2().formatted(), NamedTextColor.YELLOW),
-                text("Klicken für Details", NamedTextColor.DARK_GRAY)
-        );
+        List<Component> lore = new ArrayList<>();
+        if (showOwner && portal.owner() != null) {
+            String ownerName = Bukkit.getOfflinePlayer(portal.owner()).getName();
+            lore.add(text("Besitzer: " + (ownerName != null ? ownerName : portal.owner().toString()), NamedTextColor.GOLD));
+        }
+        lore.add(text("Welt: " + (portal.isCrossWorld() ? portal.world1() + " → " + portal.world2() : portal.world1()), NamedTextColor.GRAY));
+        lore.add(text("Pos1: " + portal.pos1().formatted(), NamedTextColor.YELLOW));
+        lore.add(text("Pos2: " + portal.pos2().formatted(), NamedTextColor.YELLOW));
+        lore.add(text("Klicken für Details", NamedTextColor.DARK_GRAY));
+        return createItem(type, text(portal.name(), NamedTextColor.AQUA), lore.toArray(Component[]::new));
     }
 
     private ItemStack createPortalDetailItem(Portal portal) {
