@@ -164,7 +164,7 @@ public class PortalMenuRenderer {
         inventory.setItem(DETAIL_EDIT_SLOT, createItem(
                 Material.ANVIL,
                 text("Bearbeiten", NamedTextColor.YELLOW),
-                text("Positionen oder Name ändern", NamedTextColor.GRAY)
+                text("Positionen, Filter & Routing ändern", NamedTextColor.GRAY)
         ));
 
         inventory.setItem(DETAIL_DELETE_SLOT, createItem(
