@@ -742,11 +742,6 @@ public class PortalService {
         if (!portal.hasAccess(actor, isAdmin)) return PortalActionResult.error("Du darfst dieses Portal nicht bearbeiten.");
         List<PortalTarget> targets = new ArrayList<>(portal.extraTargets());
         PortalTarget newTarget = new PortalTarget(world, pos, weight);
-        boolean alreadyExists = (portal.world2().equals(world) && portal.pos2().equals(pos))
-                || targets.stream().anyMatch(t -> t.world().equals(world) && t.pos().equals(pos));
-        if (alreadyExists) {
-            return PortalActionResult.error("Dieses Ziel ist bereits vorhanden.");
-        }
         targets.add(newTarget);
         Portal updated = portal.withExtraTargets(targets);
         if (updated.routingMode() == RoutingMode.SINGLE) {
@@ -1100,9 +1095,105 @@ public class PortalService {
             return PortalActionResult.error("Ungültiger Ziel-Index.");
         }
         PortalTarget current = targets.get(index);
-        targets.set(index, new PortalTarget(current.world(), current.pos(), Math.max(1, newWeight)));
+        targets.set(index, current.withWeight(newWeight));
         saveUpdatedPortal(portal.withExtraTargets(targets));
         return PortalActionResult.ok("Gewicht für Ziel #" + (index + 1) + " auf " + Math.max(1, newWeight) + " gesetzt.");
+    }
+
+    public PortalActionResult updateExtraTargetSlot(UUID actor, boolean isAdmin, String name, int index, Integer targetSlot) {
+        Portal portal = portalsByName.get(name);
+        if (portal == null) return PortalActionResult.error("Portal '" + name + "' existiert nicht!");
+        if (!portal.hasAccess(actor, isAdmin)) return PortalActionResult.error("Keine Berechtigung!");
+        List<PortalTarget> targets = new ArrayList<>(portal.extraTargets());
+        if (index < 0 || index >= targets.size()) {
+            return PortalActionResult.error("Ungültiger Ziel-Index.");
+        }
+        PortalTarget current = targets.get(index);
+        targets.set(index, current.withTargetSlot(targetSlot));
+        saveUpdatedPortal(portal.withExtraTargets(targets));
+        String slotLabel = targetSlot == null ? "Auto" : "Slot " + targetSlot;
+        return PortalActionResult.ok("Ziel-Slot für Ziel #" + (index + 1) + " auf " + slotLabel + " gesetzt.");
+    }
+
+    public PortalActionResult updateExtraTargetFilter(UUID actor, boolean isAdmin, String name, int index,
+                                                      de.eddi.transferItem.model.FilterMode filterMode,
+                                                      Set<org.bukkit.Material> filterMaterials) {
+        Portal portal = portalsByName.get(name);
+        if (portal == null) return PortalActionResult.error("Portal '" + name + "' existiert nicht!");
+        if (!portal.hasAccess(actor, isAdmin)) return PortalActionResult.error("Keine Berechtigung!");
+        List<PortalTarget> targets = new ArrayList<>(portal.extraTargets());
+        if (index < 0 || index >= targets.size()) {
+            return PortalActionResult.error("Ungültiger Ziel-Index.");
+        }
+        PortalTarget current = targets.get(index);
+        targets.set(index, current.withFilter(filterMode, filterMaterials));
+        saveUpdatedPortal(portal.withExtraTargets(targets));
+        String modeLabel = filterMode == null ? "Portal-Filter" : filterMode.name();
+        return PortalActionResult.ok("Filter für Ziel #" + (index + 1) + " aktualisiert (" + modeLabel + ").");
+    }
+
+    public PortalActionResult duplicateExtraTarget(UUID actor, boolean isAdmin, String name, int index) {
+        Portal portal = portalsByName.get(name);
+        if (portal == null) return PortalActionResult.error("Portal '" + name + "' existiert nicht!");
+        if (!portal.hasAccess(actor, isAdmin)) return PortalActionResult.error("Keine Berechtigung!");
+        List<PortalTarget> targets = new ArrayList<>(portal.extraTargets());
+        if (index < 0 || index >= targets.size()) {
+            return PortalActionResult.error("Ungültiger Ziel-Index.");
+        }
+        PortalTarget current = targets.get(index);
+        targets.add(new PortalTarget(current.world(), current.pos(), current.weight(), null, null, Set.of()));
+        saveUpdatedPortal(portal.withExtraTargets(targets));
+        return PortalActionResult.ok("Ziel #" + (index + 1) + " dupliziert (neues Ziel #" + targets.size() + ").");
+    }
+
+    public PortalActionResult updateExtraTargetSourceSlot(UUID actor, boolean isAdmin, String name, int index, Integer sourceSlot) {
+        Portal portal = portalsByName.get(name);
+        if (portal == null) return PortalActionResult.error("Portal '" + name + "' existiert nicht!");
+        if (!portal.hasAccess(actor, isAdmin)) return PortalActionResult.error("Keine Berechtigung!");
+        List<PortalTarget> targets = new ArrayList<>(portal.extraTargets());
+        if (index < 0 || index >= targets.size()) {
+            return PortalActionResult.error("Ungültiger Ziel-Index.");
+        }
+        PortalTarget current = targets.get(index);
+        targets.set(index, current.withSourceSlot(sourceSlot));
+        saveUpdatedPortal(portal.withExtraTargets(targets));
+        String slotLabel = sourceSlot == null ? "Auto" : "Slot " + sourceSlot;
+        return PortalActionResult.ok("Quell-Slot für Ziel #" + (index + 1) + " auf " + slotLabel + " gesetzt.");
+    }
+
+    public PortalActionResult updateExtraTargetRouteTo(UUID actor, boolean isAdmin, String name, int index, Integer routeToIndex) {
+        Portal portal = portalsByName.get(name);
+        if (portal == null) return PortalActionResult.error("Portal '" + name + "' existiert nicht!");
+        if (!portal.hasAccess(actor, isAdmin)) return PortalActionResult.error("Keine Berechtigung!");
+        List<PortalTarget> targets = new ArrayList<>(portal.extraTargets());
+        if (index < 0 || index >= targets.size()) {
+            return PortalActionResult.error("Ungültiger Ziel-Index.");
+        }
+        PortalTarget current = targets.get(index);
+        targets.set(index, current.withRouteToIndex(routeToIndex));
+        saveUpdatedPortal(portal.withExtraTargets(targets));
+        String routeLabel = routeToIndex == null ? "Aus" : (routeToIndex == -1 ? "Pos1" : (routeToIndex == 0 ? "Pos2" : "Ziel #" + routeToIndex));
+        return PortalActionResult.ok("Routing für Ziel #" + (index + 1) + " auf " + routeLabel + " gesetzt.");
+    }
+
+    public PortalActionResult updateExtraTargetLabel(UUID actor, boolean isAdmin, String name, int index, String label) {
+        Portal portal = portalsByName.get(name);
+        if (portal == null) return PortalActionResult.error("Portal '" + name + "' existiert nicht!");
+        if (!portal.hasAccess(actor, isAdmin)) return PortalActionResult.error("Keine Berechtigung!");
+        List<PortalTarget> targets = new ArrayList<>(portal.extraTargets());
+        if (index < 0 || index >= targets.size()) {
+            return PortalActionResult.error("Ungültiger Ziel-Index.");
+        }
+        PortalTarget current = targets.get(index);
+        String oldName = current.label() != null ? current.label()
+                : (current.world().equals(portal.world1()) && current.pos().equals(portal.pos1()) ? "Pos1"
+                : (current.world().equals(portal.world2()) && current.pos().equals(portal.pos2()) ? "Pos2"
+                : "Ziel #" + (index + 1)));
+        targets.set(index, current.withLabel(label));
+        saveUpdatedPortal(portal.withExtraTargets(targets));
+        return PortalActionResult.ok(label == null || label.isBlank()
+                ? "Name für " + oldName + " zurückgesetzt."
+                : oldName + " umbenannt zu '" + label + "'.");
     }
 
     public PortalActionResult clonePortal(UUID actor, boolean isAdmin, String sourceName, String targetName) {

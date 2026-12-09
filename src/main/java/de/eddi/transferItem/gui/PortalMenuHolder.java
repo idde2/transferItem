@@ -19,7 +19,8 @@ public class PortalMenuHolder implements InventoryHolder {
         EDIT,
         FILTER,
         PRESETS,
-        TARGETS
+        TARGETS,
+        TARGET_DETAIL
     }
 
     public enum SortMode {
@@ -82,6 +83,16 @@ public class PortalMenuHolder implements InventoryHolder {
 
     public static PortalMenuHolder targetsMenu(String portalName) {
         return new PortalMenuHolder(MenuType.TARGETS, portalName);
+    }
+
+    public static PortalMenuHolder targetDetailMenu(String portalName, int targetIndex) {
+        PortalMenuHolder holder = new PortalMenuHolder(MenuType.TARGET_DETAIL, portalName);
+        holder.bindTargetSlot(0, targetIndex);
+        return holder;
+    }
+
+    public int getTargetIndex() {
+        return getTargetIndexAtSlot(0).orElse(-1);
     }
 
     public void setInventory(Inventory inventory) {

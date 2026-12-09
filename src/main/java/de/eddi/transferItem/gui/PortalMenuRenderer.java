@@ -91,6 +91,17 @@ public class PortalMenuRenderer {
     public static final int TARGETS_ADD_SLOT = 4;
     public static final int TARGETS_START_SLOT = 9;
 
+    public static final int TARGET_DETAIL_BACK_SLOT = 0;
+    public static final int TARGET_DETAIL_DELETE_SLOT = 8;
+    public static final int TARGET_DETAIL_WEIGHT_SLOT = 10;
+    public static final int TARGET_DETAIL_SOURCE_SLOT_SLOT = 11;
+    public static final int TARGET_DETAIL_SLOT_SLOT = 12;
+    public static final int TARGET_DETAIL_ROUTE_TO_SLOT = 13;
+    public static final int TARGET_DETAIL_FILTER_MODE_SLOT = 14;
+    public static final int TARGET_DETAIL_RENAME_SLOT = 15;
+    public static final int TARGET_DETAIL_DUPLICATE_SLOT = 16;
+    public static final int TARGET_DETAIL_FILTER_START_SLOT = 27;
+
     private static final int[] LIST_PORTAL_SLOTS = {
             10, 11, 12, 13, 14, 15, 16,
             19, 20, 21, 22, 23, 24, 25,
@@ -447,7 +458,7 @@ public class PortalMenuRenderer {
 
         inventory.setItem(EDIT_MANAGE_TARGETS_SLOT, createItem(
                 Material.ENDER_CHEST,
-                text("Extra-Ziele verwalten (" + portal.extraTargets().size() + ")", NamedTextColor.LIGHT_PURPLE),
+                text("Ziele verwalten (" + (portal.extraTargets().size() + 2) + ")", NamedTextColor.LIGHT_PURPLE),
                 text("Einzelne Ziele gewichten oder löschen", NamedTextColor.GRAY)
         ));
 
@@ -623,17 +634,177 @@ public class PortalMenuRenderer {
         ));
 
         List<PortalTarget> targets = portal.extraTargets();
-        for (int i = 0; i < targets.size() && TARGETS_START_SLOT + i < 54; i++) {
+        int pos1LinkedIdx = -1;
+        int pos2LinkedIdx = -1;
+        for (int i = 0; i < targets.size(); i++) {
+            PortalTarget t = targets.get(i);
+            if (pos1LinkedIdx == -1 && t.world().equals(portal.world1()) && t.pos().equals(portal.pos1())) {
+                pos1LinkedIdx = i;
+            } else if (pos2LinkedIdx == -1 && t.world().equals(portal.world2()) && t.pos().equals(portal.pos2())) {
+                pos2LinkedIdx = i;
+            }
+        }
+
+        PortalTarget pos1Target = pos1LinkedIdx >= 0 ? targets.get(pos1LinkedIdx) : new PortalTarget(portal.world1(), portal.pos1());
+        String pos1Title = pos1Target.label() != null ? pos1Target.label() + " (Pos1)" : "Pos1 (Standard-Quelle)";
+        inventory.setItem(TARGETS_START_SLOT, createItem(
+                resolveTargetIcon(pos1Target),
+                text(pos1Title, NamedTextColor.YELLOW),
+                text("Welt: " + portal.world1(), NamedTextColor.GRAY),
+                text("Pos: " + portal.pos1().formatted(), NamedTextColor.YELLOW),
+                text("Klick: Pos1 konfigurieren", NamedTextColor.GREEN)
+        ));
+
+        PortalTarget pos2Target = pos2LinkedIdx >= 0 ? targets.get(pos2LinkedIdx) : new PortalTarget(portal.world2(), portal.pos2());
+        String pos2Title = pos2Target.label() != null ? pos2Target.label() + " (Pos2)" : "Pos2 (Standard-Ziel)";
+        inventory.setItem(TARGETS_START_SLOT + 1, createItem(
+                resolveTargetIcon(pos2Target),
+                text(pos2Title, NamedTextColor.AQUA),
+                text("Welt: " + portal.world2(), NamedTextColor.GRAY),
+                text("Pos: " + portal.pos2().formatted(), NamedTextColor.YELLOW),
+                text("Klick: Pos2 konfigurieren", NamedTextColor.GREEN)
+        ));
+
+        int displayOffset = 0;
+        for (int i = 0; i < targets.size() && TARGETS_START_SLOT + 2 + displayOffset < 54; i++) {
+            if (i == pos1LinkedIdx || i == pos2LinkedIdx) {
+                continue;
+            }
             PortalTarget target = targets.get(i);
-            int slot = TARGETS_START_SLOT + i;
+            int slot = TARGETS_START_SLOT + 2 + displayOffset++;
             holder.bindTargetSlot(slot, i);
+            String slotText = target.targetSlot() == null ? "Auto" : "Slot " + target.targetSlot();
+            String filterText = target.filterMode() == null
+                    ? "Portal-Filter"
+                    : target.filterMode().name() + " (" + target.filterMaterials().size() + ")";
             inventory.setItem(slot, createItem(
-                    Material.CHEST,
-                    text("Ziel #" + (i + 1) + " (Gewicht: " + target.weight() + ")", NamedTextColor.AQUA),
+                    resolveTargetIcon(target),
+                    text(target.displayName(i + 1) + " (Gewicht: " + target.weight() + ")", NamedTextColor.AQUA),
                     text("Welt: " + target.world(), NamedTextColor.GRAY),
                     text("Pos: " + target.pos().formatted(), NamedTextColor.YELLOW),
-                    text("Linksklick: Gewicht +1 | Rechtsklick: Gewicht -1", NamedTextColor.GREEN),
+                    text("Ziel-Slot: " + slotText + " | Filter: " + filterText, NamedTextColor.GOLD),
+                    text("Linksklick: Ziel konfigurieren", NamedTextColor.GREEN),
                     text("Shift + Rechtsklick: Ziel entfernen", NamedTextColor.RED)
+            ));
+        }
+
+        player.openInventory(inventory);
+    }
+
+    private Material resolveTargetIcon(PortalTarget target) {
+        org.bukkit.World world = Bukkit.getWorld(target.world());
+        if (world != null) {
+            Material type = world.getBlockAt(target.pos().x(), target.pos().y(), target.pos().z()).getType();
+            if (type.isItem() && !type.isAir()) {
+                return type;
+            }
+        }
+        return Material.CHEST;
+    }
+
+    public void openTargetDetail(Player player, String portalName, int targetIndex) {
+        Portal portal = portalService.getPortal(portalName).orElse(null);
+        if (portal == null || !portal.hasAccess(player.getUniqueId(), isAdmin(player))) {
+            player.closeInventory();
+            return;
+        }
+        List<PortalTarget> targets = portal.extraTargets();
+        if (targetIndex < 0 || targetIndex >= targets.size()) {
+            openPortalTargets(player, portalName);
+            return;
+        }
+        PortalTarget target = targets.get(targetIndex);
+        PortalMenuHolder holder = PortalMenuHolder.targetDetailMenu(portal.name(), targetIndex);
+        Inventory inventory = Bukkit.createInventory(holder, 54, text(target.displayName(targetIndex + 1) + " konfigurieren", NamedTextColor.DARK_PURPLE));
+        holder.setInventory(inventory);
+
+        inventory.setItem(TARGET_DETAIL_BACK_SLOT, createItem(
+                Material.ARROW,
+                text("Zurück zu den Zielen", NamedTextColor.YELLOW)
+        ));
+        inventory.setItem(4, createItem(
+                resolveTargetIcon(target),
+                text(target.displayName(targetIndex + 1), NamedTextColor.AQUA),
+                text("Welt: " + target.world(), NamedTextColor.GRAY),
+                text("Pos: " + target.pos().formatted(), NamedTextColor.YELLOW)
+        ));
+        inventory.setItem(TARGET_DETAIL_DELETE_SLOT, createItem(
+                Material.BARRIER,
+                text("Ziel entfernen", NamedTextColor.RED)
+        ));
+        inventory.setItem(TARGET_DETAIL_WEIGHT_SLOT, createItem(
+                Material.EMERALD,
+                text("Gewicht: " + target.weight(), NamedTextColor.GREEN),
+                text("Linksklick: +1 | Rechtsklick: -1", NamedTextColor.GRAY)
+        ));
+        String sourceSlotText = target.sourceSlot() == null ? "Auto" : "Slot " + target.sourceSlot();
+        inventory.setItem(TARGET_DETAIL_SOURCE_SLOT_SLOT, createItem(
+                Material.DISPENSER,
+                text("Quell-Slot: " + sourceSlotText, NamedTextColor.AQUA),
+                text("Linksklick: +1 | Rechtsklick: -1", NamedTextColor.GRAY),
+                text("Shift + Klick: Auf Auto zurücksetzen", NamedTextColor.YELLOW)
+        ));
+        String slotText = target.targetSlot() == null ? "Auto" : "Slot " + target.targetSlot();
+        inventory.setItem(TARGET_DETAIL_SLOT_SLOT, createItem(
+                Material.HOPPER,
+                text("Ziel-Slot: " + slotText, NamedTextColor.GOLD),
+                text("Linksklick: +1 | Rechtsklick: -1", NamedTextColor.GRAY),
+                text("Shift + Klick: Auf Auto zurücksetzen", NamedTextColor.YELLOW)
+        ));
+        Integer routeIdx = target.routeToIndex();
+        String routeText;
+        if (routeIdx == null) {
+            routeText = "Aus (nur Empfänger)";
+        } else if (routeIdx == -1) {
+            routeText = "Pos1";
+        } else if (routeIdx == 0) {
+            routeText = "Pos2";
+        } else if (routeIdx >= 1 && routeIdx <= targets.size()) {
+            routeText = targets.get(routeIdx - 1).displayName(routeIdx);
+        } else {
+            routeText = "Ziel #" + routeIdx;
+        }
+        inventory.setItem(TARGET_DETAIL_ROUTE_TO_SLOT, createItem(
+                Material.ENDER_PEARL,
+                text("Routen zu: " + routeText, NamedTextColor.LIGHT_PURPLE),
+                text("Linksklick: Nächstes Ziel | Rechtsklick: Vorheriges", NamedTextColor.GRAY),
+                text("Shift + Klick: Routing deaktivieren", NamedTextColor.YELLOW)
+        ));
+        String filterModeText = target.filterMode() == null ? "Portal-Filter erben" : target.filterMode().name();
+        inventory.setItem(TARGET_DETAIL_FILTER_MODE_SLOT, createItem(
+                Material.COMPARATOR,
+                text("Filter-Modus: " + filterModeText, NamedTextColor.AQUA),
+                text("Klick: Modus wechseln", NamedTextColor.GRAY)
+        ));
+        inventory.setItem(TARGET_DETAIL_RENAME_SLOT, createItem(
+                Material.NAME_TAG,
+                text("Ziel umbenennen", NamedTextColor.YELLOW),
+                text("Aktuell: " + target.displayName(targetIndex + 1), NamedTextColor.GRAY),
+                text("Klick: Neuen Namen im Chat eingeben", NamedTextColor.GREEN)
+        ));
+        inventory.setItem(TARGET_DETAIL_DUPLICATE_SLOT, createItem(
+                Material.PAPER,
+                text("Ziel duplizieren", NamedTextColor.LIGHT_PURPLE),
+                text("Erstellt eine Kopie für einen weiteren Slot", NamedTextColor.GRAY)
+        ));
+
+        int slot = TARGET_DETAIL_FILTER_START_SLOT;
+        for (Material mat : target.filterMaterials()) {
+            if (slot >= 54) {
+                break;
+            }
+            inventory.setItem(slot++, createItem(
+                    mat,
+                    text(mat.name(), NamedTextColor.WHITE),
+                    text("Klick: Aus Filter entfernen", NamedTextColor.RED)
+            ));
+        }
+        if (slot < 54) {
+            inventory.setItem(slot, createItem(
+                    Material.LIME_STAINED_GLASS_PANE,
+                    text("Item hinzufügen", NamedTextColor.GREEN),
+                    text("Item aus deinem Inventar nehmen und", NamedTextColor.GRAY),
+                    text("hierhin klicken zum Hinzufügen", NamedTextColor.GRAY)
             ));
         }
 

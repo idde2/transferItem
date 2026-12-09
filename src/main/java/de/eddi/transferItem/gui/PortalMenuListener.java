@@ -27,6 +27,9 @@ public class PortalMenuListener implements Listener {
     private final PortalService portalService;
     private final WireframeService wireframeService;
     private final PortalMenuRenderer renderer;
+    private final java.util.Map<java.util.UUID, PendingTargetRename> pendingRenames = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private record PendingTargetRename(String portalName, int targetIndex, boolean isAdmin) {}
 
     public PortalMenuListener(
             PortalService portalService,
@@ -36,6 +39,27 @@ public class PortalMenuListener implements Listener {
         this.portalService = portalService;
         this.wireframeService = wireframeService;
         this.renderer = renderer;
+    }
+
+    @EventHandler
+    public void onPlayerChat(org.bukkit.event.player.AsyncPlayerChatEvent event) {
+        Player player = event.getPlayer();
+        PendingTargetRename pending = pendingRenames.remove(player.getUniqueId());
+        if (pending == null) {
+            return;
+        }
+        event.setCancelled(true);
+        String msg = event.getMessage().trim();
+        org.bukkit.plugin.Plugin plugin = org.bukkit.plugin.java.JavaPlugin.getProvidingPlugin(getClass());
+        org.bukkit.Bukkit.getScheduler().runTask(plugin, () -> {
+            if (!msg.equalsIgnoreCase("cancel")) {
+                String newLabel = msg.equalsIgnoreCase("reset") ? null : msg;
+                PortalActionResult result = portalService.updateExtraTargetLabel(
+                        player.getUniqueId(), pending.isAdmin(), pending.portalName(), pending.targetIndex(), newLabel);
+                CommandMessages.sendResult(player, result);
+            }
+            renderer.openTargetDetail(player, pending.portalName(), pending.targetIndex());
+        });
     }
 
     @EventHandler
@@ -67,7 +91,8 @@ public class PortalMenuListener implements Listener {
             case DETAIL -> holder.getPortalName().ifPresent(name -> handleDetailClick(player, name, slot));
             case EDIT -> holder.getPortalName().ifPresent(name -> handleEditClick(player, name, slot, event.isRightClick(), event.isShiftClick()));
             case PRESETS -> holder.getPortalName().ifPresent(name -> handlePresetsClick(player, name, slot, event.getCurrentItem()));
-            case TARGETS -> holder.getPortalName().ifPresent(name -> handleTargetsClick(player, holder, name, slot, event.isRightClick(), event.isShiftClick()));
+            case TARGETS -> holder.getPortalName().ifPresent(name -> handleTargetsClick(player, holder, name, slot, event));
+            case TARGET_DETAIL -> holder.getPortalName().ifPresent(name -> handleTargetDetailClick(player, holder, name, slot, event));
             case FILTER -> { }
         }
     }
@@ -127,7 +152,9 @@ public class PortalMenuListener implements Listener {
         }
     }
 
-    private void handleTargetsClick(Player player, PortalMenuHolder holder, String portalName, int slot, boolean rightClick, boolean shiftClick) {
+    private void handleTargetsClick(Player player, PortalMenuHolder holder, String portalName, int slot, InventoryClickEvent event) {
+        boolean rightClick = event.isRightClick();
+        boolean shiftClick = event.isShiftClick();
         boolean isAdmin = PortalMenuRenderer.isAdmin(player);
         if (slot == PortalMenuRenderer.TARGETS_BACK_SLOT) {
             renderer.openPortalEdit(player, portalName);
@@ -143,24 +170,168 @@ public class PortalMenuListener implements Listener {
             renderer.openPortalTargets(player, portalName);
             return;
         }
+        if (slot == PortalMenuRenderer.TARGETS_START_SLOT || slot == PortalMenuRenderer.TARGETS_START_SLOT + 1) {
+            portalService.getPortal(portalName).ifPresent(portal -> {
+                String world = slot == PortalMenuRenderer.TARGETS_START_SLOT ? portal.world1() : portal.world2();
+                BlockPos pos = slot == PortalMenuRenderer.TARGETS_START_SLOT ? portal.pos1() : portal.pos2();
+                java.util.List<de.eddi.transferItem.model.PortalTarget> extras = portal.extraTargets();
+                int existingIndex = -1;
+                for (int i = 0; i < extras.size(); i++) {
+                    if (extras.get(i).world().equals(world) && extras.get(i).pos().equals(pos)) {
+                        existingIndex = i;
+                        break;
+                    }
+                }
+                if (existingIndex >= 0) {
+                    player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.8f, 1.2f);
+                    renderer.openTargetDetail(player, portalName, existingIndex);
+                    return;
+                }
+                PortalActionResult res = portalService.addExtraTarget(player.getUniqueId(), isAdmin, portalName, world, pos, 1);
+                CommandMessages.sendResult(player, res);
+                if (res.success()) {
+                    player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.8f, 1.2f);
+                    int newIndex = portalService.getPortal(portalName).map(p -> p.extraTargets().size() - 1).orElse(-1);
+                    if (newIndex >= 0) {
+                        renderer.openTargetDetail(player, portalName, newIndex);
+                        return;
+                    }
+                }
+                renderer.openPortalTargets(player, portalName);
+            });
+            return;
+        }
         holder.getTargetIndexAtSlot(slot).ifPresent(index -> portalService.getPortal(portalName).ifPresent(portal -> {
             if (index < 0 || index >= portal.extraTargets().size()) {
                 return;
             }
-            PortalActionResult result;
             if (rightClick && shiftClick) {
-                result = portalService.removeExtraTarget(player.getUniqueId(), isAdmin, portalName, index);
+                PortalActionResult result = portalService.removeExtraTarget(player.getUniqueId(), isAdmin, portalName, index);
+                CommandMessages.sendResult(player, result);
+                if (result.success()) {
+                    player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.8f, 1.2f);
+                    renderer.openPortalTargets(player, portalName);
+                }
             } else {
-                int currentWeight = portal.extraTargets().get(index).weight();
-                int nextWeight = rightClick ? Math.max(1, currentWeight - 1) : currentWeight + 1;
-                result = portalService.updateExtraTargetWeight(player.getUniqueId(), isAdmin, portalName, index, nextWeight);
-            }
-            CommandMessages.sendResult(player, result);
-            if (result.success()) {
                 player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.8f, 1.2f);
-                renderer.openPortalTargets(player, portalName);
+                renderer.openTargetDetail(player, portalName, index);
             }
         }));
+    }
+
+    private void handleTargetDetailClick(Player player, PortalMenuHolder holder, String portalName, int slot, InventoryClickEvent event) {
+        int index = holder.getTargetIndex();
+        boolean rightClick = event.isRightClick();
+        boolean shiftClick = event.isShiftClick();
+        boolean isAdmin = PortalMenuRenderer.isAdmin(player);
+
+        if (slot == PortalMenuRenderer.TARGET_DETAIL_BACK_SLOT) {
+            renderer.openPortalTargets(player, portalName);
+            return;
+        }
+
+        portalService.getPortal(portalName).ifPresent(portal -> {
+            if (index < 0 || index >= portal.extraTargets().size()) {
+                renderer.openPortalTargets(player, portalName);
+                return;
+            }
+            de.eddi.transferItem.model.PortalTarget target = portal.extraTargets().get(index);
+            PortalActionResult result = null;
+
+            if (slot == PortalMenuRenderer.TARGET_DETAIL_DELETE_SLOT) {
+                result = portalService.removeExtraTarget(player.getUniqueId(), isAdmin, portalName, index);
+                CommandMessages.sendResult(player, result);
+                if (result.success()) {
+                    player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.8f, 1.2f);
+                    renderer.openPortalTargets(player, portalName);
+                }
+                return;
+            } else if (slot == PortalMenuRenderer.TARGET_DETAIL_WEIGHT_SLOT) {
+                int nextWeight = rightClick ? Math.max(1, target.weight() - 1) : target.weight() + 1;
+                result = portalService.updateExtraTargetWeight(player.getUniqueId(), isAdmin, portalName, index, nextWeight);
+            } else if (slot == PortalMenuRenderer.TARGET_DETAIL_SOURCE_SLOT_SLOT) {
+                Integer nextSlot;
+                if (shiftClick) {
+                    nextSlot = null;
+                } else if (rightClick) {
+                    nextSlot = target.sourceSlot() == null ? null : (target.sourceSlot() <= 0 ? null : target.sourceSlot() - 1);
+                } else {
+                    nextSlot = target.sourceSlot() == null ? 0 : target.sourceSlot() + 1;
+                }
+                result = portalService.updateExtraTargetSourceSlot(player.getUniqueId(), isAdmin, portalName, index, nextSlot);
+            } else if (slot == PortalMenuRenderer.TARGET_DETAIL_ROUTE_TO_SLOT) {
+                int maxRoute = portal.extraTargets().size();
+                Integer currentRoute = target.routeToIndex();
+                Integer nextRoute;
+                if (shiftClick) {
+                    nextRoute = null;
+                } else if (rightClick) {
+                    if (currentRoute == null) nextRoute = maxRoute;
+                    else if (currentRoute <= -1) nextRoute = null;
+                    else nextRoute = currentRoute - 1;
+                } else {
+                    if (currentRoute == null) nextRoute = -1;
+                    else if (currentRoute >= maxRoute) nextRoute = null;
+                    else nextRoute = currentRoute + 1;
+                }
+                result = portalService.updateExtraTargetRouteTo(player.getUniqueId(), isAdmin, portalName, index, nextRoute);
+            } else if (slot == PortalMenuRenderer.TARGET_DETAIL_SLOT_SLOT) {
+                Integer nextSlot;
+                if (shiftClick) {
+                    nextSlot = null;
+                } else if (rightClick) {
+                    nextSlot = target.targetSlot() == null ? null : (target.targetSlot() <= 0 ? null : target.targetSlot() - 1);
+                } else {
+                    nextSlot = target.targetSlot() == null ? 0 : target.targetSlot() + 1;
+                }
+                result = portalService.updateExtraTargetSlot(player.getUniqueId(), isAdmin, portalName, index, nextSlot);
+            } else if (slot == PortalMenuRenderer.TARGET_DETAIL_FILTER_MODE_SLOT) {
+                de.eddi.transferItem.model.FilterMode nextMode = switch (target.filterMode()) {
+                    case null -> de.eddi.transferItem.model.FilterMode.WHITELIST;
+                    case WHITELIST -> de.eddi.transferItem.model.FilterMode.BLACKLIST;
+                    case BLACKLIST -> null;
+                };
+                result = portalService.updateExtraTargetFilter(player.getUniqueId(), isAdmin, portalName, index, nextMode, target.filterMaterials());
+            } else if (slot == PortalMenuRenderer.TARGET_DETAIL_RENAME_SLOT) {
+                pendingRenames.put(player.getUniqueId(), new PendingTargetRename(portalName, index, isAdmin));
+                player.closeInventory();
+                player.sendMessage(net.kyori.adventure.text.Component.text(
+                        "Gib den neuen Namen für das Ziel im Chat ein ('reset' zum Zurücksetzen, 'cancel' zum Abbrechen):",
+                        net.kyori.adventure.text.format.NamedTextColor.YELLOW));
+                return;
+            } else if (slot == PortalMenuRenderer.TARGET_DETAIL_DUPLICATE_SLOT) {
+                result = portalService.duplicateExtraTarget(player.getUniqueId(), isAdmin, portalName, index);
+                CommandMessages.sendResult(player, result);
+                if (result.success()) {
+                    player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.8f, 1.2f);
+                    renderer.openPortalTargets(player, portalName);
+                }
+                return;
+            } else if (slot >= PortalMenuRenderer.TARGET_DETAIL_FILTER_START_SLOT) {
+                ItemStack cursor = event.getCursor();
+                java.util.Set<org.bukkit.Material> mats = new java.util.HashSet<>(target.filterMaterials());
+                if (cursor != null && !cursor.getType().isAir()) {
+                    mats.add(cursor.getType());
+                    de.eddi.transferItem.model.FilterMode mode = target.filterMode() != null
+                            ? target.filterMode()
+                            : de.eddi.transferItem.model.FilterMode.WHITELIST;
+                    result = portalService.updateExtraTargetFilter(player.getUniqueId(), isAdmin, portalName, index, mode, mats);
+                } else {
+                    ItemStack clicked = event.getCurrentItem();
+                    if (clicked != null && !clicked.getType().isAir() && mats.remove(clicked.getType())) {
+                        result = portalService.updateExtraTargetFilter(player.getUniqueId(), isAdmin, portalName, index, target.filterMode(), mats);
+                    }
+                }
+            }
+
+            if (result != null) {
+                CommandMessages.sendResult(player, result);
+                if (result.success()) {
+                    player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.8f, 1.2f);
+                    renderer.openTargetDetail(player, portalName, index);
+                }
+            }
+        });
     }
 
     private void handleDetailClick(Player player, String portalName, int slot) {

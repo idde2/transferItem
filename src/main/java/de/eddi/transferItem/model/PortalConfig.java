@@ -97,13 +97,47 @@ public class PortalConfig {
         this.filterPresets = filterPresets != null ? filterPresets : new HashMap<>();
     }
 
-    public record TargetEntry(String world, int x, int y, int z, Integer weight) {
+    public record TargetEntry(
+            String world,
+            int x,
+            int y,
+            int z,
+            Integer weight,
+            Integer targetSlot,
+            FilterMode filterMode,
+            Set<org.bukkit.Material> filterMaterials,
+            Integer sourceSlot,
+            Integer routeToIndex,
+            String label
+    ) {
         public PortalTarget toPortalTarget() {
-            return new PortalTarget(world, new BlockPos(x, y, z), weight != null ? Math.max(1, weight) : 1);
+            return new PortalTarget(
+                    world,
+                    new BlockPos(x, y, z),
+                    weight != null ? Math.max(1, weight) : 1,
+                    targetSlot,
+                    filterMode,
+                    filterMaterials,
+                    sourceSlot,
+                    routeToIndex,
+                    label
+            );
         }
 
         public static TargetEntry fromPortalTarget(PortalTarget target) {
-            return new TargetEntry(target.world(), target.pos().x(), target.pos().y(), target.pos().z(), target.weight());
+            return new TargetEntry(
+                    target.world(),
+                    target.pos().x(),
+                    target.pos().y(),
+                    target.pos().z(),
+                    target.weight(),
+                    target.targetSlot(),
+                    target.filterMode(),
+                    target.filterMaterials().isEmpty() ? null : target.filterMaterials(),
+                    target.sourceSlot(),
+                    target.routeToIndex(),
+                    target.label()
+            );
         }
     }
 

@@ -253,10 +253,14 @@ public class PortalTransferService implements Listener {
 
             boolean didWork = false;
             if (portal.transferItems()) {
-                didWork |= transferDirectionItemsMultiTarget(portal, world1, pos1);
-                if (portal.bidirectional()) {
-                    didWork |= transferDirectionItems(portal, world2, pos2, world1, pos1);
+                boolean hasCustomRoutes = portal.extraTargets().stream().anyMatch(t -> t.routeToIndex() != null);
+                if (!hasCustomRoutes) {
+                    didWork |= transferDirectionItemsMultiTarget(portal, world1, pos1);
+                    if (portal.bidirectional()) {
+                        didWork |= transferDirectionItems(portal, world2, pos2, world1, new PortalTarget(world1.getName(), pos1));
+                    }
                 }
+                didWork |= transferTargetRoutes(portal);
             }
             if (portal.transferMinecarts() || portal.transferXpOrbs()) {
                 didWork |= transferEntities(portal, world1, pos1, world2, pos2);
@@ -298,7 +302,7 @@ public class PortalTransferService implements Listener {
         if (targets.size() == 1 || portal.routingMode() == RoutingMode.SINGLE) {
             PortalTarget t = targets.get(0);
             World tw = Bukkit.getWorld(t.world());
-            return tw != null && transferDirectionItems(portal, sourceWorld, source, tw, t.pos());
+            return tw != null && transferDirectionItems(portal, sourceWorld, source, tw, t);
         }
 
         if (portal.routingMode() == RoutingMode.ROUND_ROBIN) {
@@ -307,7 +311,7 @@ public class PortalTransferService implements Listener {
                 int idx = (startIdx + i) % targets.size();
                 PortalTarget t = targets.get(idx);
                 World tw = Bukkit.getWorld(t.world());
-                if (tw != null && transferDirectionItems(portal, sourceWorld, source, tw, t.pos())) {
+                if (tw != null && transferDirectionItems(portal, sourceWorld, source, tw, t)) {
                     roundRobinIndex.put(portal.name(), (idx + 1) % targets.size());
                     return true;
                 }
@@ -327,7 +331,7 @@ public class PortalTransferService implements Listener {
                 int idx = (startIdx + i) % weighted.size();
                 PortalTarget t = weighted.get(idx);
                 World tw = Bukkit.getWorld(t.world());
-                if (tw != null && transferDirectionItems(portal, sourceWorld, source, tw, t.pos())) {
+                if (tw != null && transferDirectionItems(portal, sourceWorld, source, tw, t)) {
                     roundRobinIndex.put(portal.name(), (idx + 1) % weighted.size());
                     return true;
                 }
@@ -338,15 +342,50 @@ public class PortalTransferService implements Listener {
         // PRIORITY_OVERFLOW: try targets in order
         for (PortalTarget t : targets) {
             World tw = Bukkit.getWorld(t.world());
-            if (tw != null && transferDirectionItems(portal, sourceWorld, source, tw, t.pos())) {
+            if (tw != null && transferDirectionItems(portal, sourceWorld, source, tw, t)) {
                 return true;
             }
         }
         return false;
     }
 
+    private boolean transferTargetRoutes(Portal portal) {
+        boolean didWork = false;
+        java.util.List<PortalTarget> extras = portal.extraTargets();
+        for (PortalTarget srcTarget : extras) {
+            Integer routeIdx = srcTarget.routeToIndex();
+            if (routeIdx == null) {
+                continue;
+            }
+            PortalTarget destTarget;
+            if (routeIdx == -1) {
+                destTarget = new PortalTarget(portal.world1(), portal.pos1());
+            } else if (routeIdx == 0) {
+                destTarget = new PortalTarget(portal.world2(), portal.pos2());
+            } else {
+                int listIdx = routeIdx - 1;
+                if (listIdx < 0 || listIdx >= extras.size()) {
+                    continue;
+                }
+                destTarget = extras.get(listIdx);
+            }
+            World srcWorld = Bukkit.getWorld(srcTarget.world());
+            World destWorld = Bukkit.getWorld(destTarget.world());
+            if (srcWorld != null && destWorld != null) {
+                didWork |= transferDirectionItems(portal, srcWorld, srcTarget.pos(), destWorld, destTarget, srcTarget.sourceSlot());
+            }
+        }
+        return didWork;
+    }
+
     private boolean transferDirectionItems(Portal portal, World sourceWorld, BlockPos source, World targetWorld,
-            BlockPos target) {
+            PortalTarget portalTarget) {
+        return transferDirectionItems(portal, sourceWorld, source, targetWorld, portalTarget, null);
+    }
+
+    private boolean transferDirectionItems(Portal portal, World sourceWorld, BlockPos source, World targetWorld,
+            PortalTarget portalTarget, Integer explicitSourceSlot) {
+        BlockPos target = portalTarget.pos();
         if (!isChunkLoaded(sourceWorld, source)) {
             return false;
         }
@@ -374,11 +413,11 @@ public class PortalTransferService implements Listener {
         int cycleLimit = resolveEffectiveCycleLimit(portal);
         long transferred = 0;
         if (hasDroppedItem) {
-            transferred += transferDroppedItems(sourceWorld, targetWorld, portal, source, target, targetBlock, cycleLimit);
+            transferred += transferDroppedItems(sourceWorld, targetWorld, portal, source, portalTarget, targetBlock, cycleLimit);
         }
         if (hasContainerItem && (cycleLimit == 0 || transferred < cycleLimit)) {
             int remainingLimit = cycleLimit == 0 ? 0 : (int) Math.max(0, cycleLimit - transferred);
-            transferred += transferContainerItems(portal, sourceWorld, source, targetWorld, target, sourceBlock, targetBlock, remainingLimit);
+            transferred += transferContainerItems(portal, sourceWorld, source, targetWorld, portalTarget, sourceBlock, targetBlock, remainingLimit, explicitSourceSlot);
         }
         if (transferred > 0) {
             portalService.recordTransferredItems(portal.name(), transferred);
@@ -471,7 +510,8 @@ public class PortalTransferService implements Listener {
     }
 
     private long transferDroppedItems(World sourceWorld, World targetWorld, Portal portal, BlockPos source,
-            BlockPos target, Block targetBlock, int cycleLimit) {
+            PortalTarget portalTarget, Block targetBlock, int cycleLimit) {
+        BlockPos target = portalTarget.pos();
         BoundingBox box = new BoundingBox(
                 source.x(), source.y(), source.z(),
                 source.x() + 1.0, source.y() + 1.0, source.z() + 1.0);
@@ -485,7 +525,7 @@ public class PortalTransferService implements Listener {
                 continue;
             }
             ItemStack stack = itemEntity.getItemStack();
-            if (!portal.allowsItem(stack)) {
+            if (!portal.allowsItem(stack) || !portalTarget.matchesFilter(stack)) {
                 continue;
             }
 
@@ -509,7 +549,7 @@ public class PortalTransferService implements Listener {
             }
 
             if (targetBlock.getState() instanceof Container targetContainer) {
-                Map<Integer, ItemStack> leftover = insertIntoContainer(targetContainer.getInventory(), sendStack);
+                Map<Integer, ItemStack> leftover = insertIntoContainer(targetContainer.getInventory(), sendStack, portalTarget.targetSlot());
                 int sent = toSend - (leftover.isEmpty() ? 0 : leftover.values().iterator().next().getAmount());
                 if (sent > 0) {
                     count += sent;
@@ -563,7 +603,8 @@ public class PortalTransferService implements Listener {
     }
 
     private long transferContainerItems(Portal portal, World sourceWorld, BlockPos source, World targetWorld,
-            BlockPos target, Block sourceBlock, Block targetBlock, int cycleLimit) {
+            PortalTarget portalTarget, Block sourceBlock, Block targetBlock, int cycleLimit, Integer explicitSourceSlot) {
+        BlockPos target = portalTarget.pos();
         if (!(sourceBlock.getState() instanceof Container sourceContainer)) {
             return 0;
         }
@@ -573,7 +614,15 @@ public class PortalTransferService implements Listener {
 
         Inventory sourceInv = sourceContainer.getInventory();
         Inventory targetInv = targetContainer.getInventory();
-        int[] sourceSlots = resolveReadableSlots(sourceInv);
+        int[] sourceSlots;
+        if (explicitSourceSlot != null) {
+            if (explicitSourceSlot < 0 || explicitSourceSlot >= sourceInv.getSize()) {
+                return 0;
+            }
+            sourceSlots = new int[]{explicitSourceSlot};
+        } else {
+            sourceSlots = resolveReadableSlots(sourceInv);
+        }
         long totalMoved = 0;
 
         for (int slot : sourceSlots) {
@@ -581,7 +630,7 @@ public class PortalTransferService implements Listener {
                 break;
             }
             ItemStack stack = sourceInv.getItem(slot);
-            if (stack == null || stack.getType().isAir() || !portal.allowsItem(stack)) {
+            if (stack == null || stack.getType().isAir() || !portal.allowsItem(stack) || !portalTarget.matchesFilter(stack)) {
                 continue;
             }
             int totalForItem = countMatchingAmount(sourceInv, sourceSlots, stack, portal.matchNbt());
@@ -607,7 +656,7 @@ public class PortalTransferService implements Listener {
                 continue;
             }
 
-            Map<Integer, ItemStack> leftover = insertIntoContainer(targetInv, sendStack);
+            Map<Integer, ItemStack> leftover = insertIntoContainer(targetInv, sendStack, portalTarget.targetSlot());
             int leftoverAmount = leftover.isEmpty() ? 0 : leftover.values().iterator().next().getAmount();
             int moved = batchSize - leftoverAmount;
             if (moved > 0) {
@@ -657,7 +706,13 @@ public class PortalTransferService implements Listener {
         return all;
     }
 
-    private static Map<Integer, ItemStack> insertIntoContainer(Inventory targetInv, ItemStack sendStack) {
+    private static Map<Integer, ItemStack> insertIntoContainer(Inventory targetInv, ItemStack sendStack, Integer explicitSlot) {
+        if (explicitSlot != null) {
+            if (explicitSlot >= 0 && explicitSlot < targetInv.getSize()) {
+                return insertIntoSingleSlot(targetInv, explicitSlot, sendStack);
+            }
+            return Map.of(0, sendStack);
+        }
         if (targetInv instanceof FurnaceInventory furnaceInv) {
             int targetSlot = sendStack.getType().isFuel() ? 1 : 0; // 1 = Fuel, 0 = Smelting
             return insertIntoSingleSlot(furnaceInv, targetSlot, sendStack);

@@ -57,8 +57,12 @@ public final class TransferItem extends JavaPlugin {
         this.transferService.start();
 
         if (PluginConstants.BSTATS_PLUGIN_ID > 0) {
-            Metrics metrics = new Metrics(this, PluginConstants.BSTATS_PLUGIN_ID);
-            metrics.addCustomChart(new SingleLineChart("portals_total", portalService::getTotalPortalCount));
+            try {
+                Metrics metrics = new Metrics(this, PluginConstants.BSTATS_PLUGIN_ID);
+                metrics.addCustomChart(new SingleLineChart("portals_total", portalService::getTotalPortalCount));
+            } catch (IllegalStateException | NoClassDefFoundError ignored) {
+                // bStats requires package relocation (Maven Shade / Gradle Shadow); skip when built via IDE artifacts.
+            }
         }
     }
 
